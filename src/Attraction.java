@@ -9,17 +9,19 @@ import java.util.Objects;
 import java.util.Queue;
 
 /**
- * Provides the shared facility, staffing and waiting-line logic for park attractions.
+ * Provides the shared waiting line, visit history and cycle logic for park attractions.
  */
 public abstract class Attraction {
     private final String id;
     private String name;
     private int capacity;
     private Staff operator;
+    private int cycleCount;
     private final Queue<Visitor> waitingLine = new ArrayDeque<>();
+    private final ArrayList<Visitor> history = new ArrayList<>();
 
     /**
-     * Creates an attraction with an empty queue.
+     * Creates an attraction with an empty queue and history.
      *
      * @param id the nonblank attraction identifier
      * @param name the nonblank attraction name
@@ -154,6 +156,164 @@ public abstract class Attraction {
      */
     public final List<Visitor> getQueueSnapshot() {
         return Collections.unmodifiableList(new ArrayList<>(waitingLine));
+    }
+
+    /**
+     * Records one admission.
+     *
+     * @param visitor the visitor admitted, which must not be null
+     */
+    public final void recordVisit(Visitor visitor) {
+        history.add(Objects.requireNonNull(visitor, "Visitor"));
+        System.out.println(id + " recorded a visit for " + visitor.getName() + " (visitor "
+                + visitor.getId() + ").");
+    }
+
+    /**
+     * Looks up a visitor ID in the admission history.
+     *
+     * @param visitor the visitor whose ID to check, which must not be null
+     * @return {@code true} if the ID appears in the history
+     */
+    public final boolean hasServed(Visitor visitor) {
+        Objects.requireNonNull(visitor, "Visitor");
+        boolean found = history.contains(visitor);
+        System.out.println(id + " history contains visitor " + visitor.getId() + ": " + found);
+        return found;
+    }
+
+    /**
+     * Counts all recorded admissions, including repeat visits by the same person.
+     *
+     * @return the number of history entries
+     */
+    public final int getVisitCount() {
+        return history.size();
+    }
+
+    /**
+     * Copies the visit history in admission order.
+     *
+     * @return an unmodifiable list of recorded visits
+     */
+    public final List<Visitor> getHistorySnapshot() {
+        return Collections.unmodifiableList(new ArrayList<>(history));
+    }
+
+    /**
+     * Copies the visit history and orders it from youngest to oldest.
+     *
+     * @return an unmodifiable list ordered by age
+     */
+    public final List<Visitor> getHistoryByAge() {
+        // Sort a copy to preserve the order of admission in the history.
+        List<Visitor> sorted = new ArrayList<>(history);
+        Collections.sort(sorted);
+        return Collections.unmodifiableList(sorted);
+    }
+
+    /**
+     * Copies the visit history and orders it by name, then by ID for matching names.
+     *
+     * @return an unmodifiable list ordered by name and ID
+     */
+    public final List<Visitor> getHistoryByNameThenId() {
+        List<Visitor> sorted = new ArrayList<>(history);
+        Collections.sort(sorted, Visitor.BY_NAME_THEN_ID);
+        return Collections.unmodifiableList(sorted);
+    }
+
+    /**
+     * Prints the attraction ID and its total number of admissions.
+     */
+    public final void printVisitCount() {
+        System.out.println(id + " visit total: " + getVisitCount());
+    }
+
+    /**
+     * Prints the visit history in admission order.
+     */
+    public final void printHistory() {
+        System.out.println(id + " history in admission order:");
+        Iterator<Visitor> visitors = getHistorySnapshot().iterator();
+        while (visitors.hasNext()) {
+            System.out.println("  " + visitors.next());
+        }
+    }
+
+    /**
+     * Prints the visit history from youngest to oldest.
+     */
+    public final void printHistoryByAge() {
+        System.out.println(id + " history by age:");
+        Iterator<Visitor> visitors = getHistoryByAge().iterator();
+        while (visitors.hasNext()) {
+            System.out.println("  " + visitors.next());
+        }
+    }
+
+    /**
+     * Prints the visit history by name, then by ID for matching names.
+     */
+    public final void printHistoryByNameThenId() {
+        System.out.println(id + " history by name and then ID:");
+        Iterator<Visitor> visitors = getHistoryByNameThenId().iterator();
+        while (visitors.hasNext()) {
+            System.out.println("  " + visitors.next());
+        }
+    }
+
+    /**
+     * Counts completed cycles, including shows that ran with an empty audience.
+     *
+     * @return the number of completed cycles
+     */
+    public final int getCycleCount() {
+        return cycleCount;
+    }
+
+    /**
+     * Runs one cycle if the attraction's opening rules allow it.
+     *
+     * @return the number of visitors served, {@code 0} for a completed cycle with no admissions
+     *         such as an empty show, or {@code -1} if the cycle was refused
+     */
+    public final int runCycle() {
+        String refusalReason = getCycleRefusalReason();
+        if (refusalReason != null) {
+            System.out.println(id + " refused to run: " + refusalReason + ".");
+            return -1;
+        }
+        if (cycleCount == Integer.MAX_VALUE) {
+            System.out.println(id + " refused to run: cycle count has reached its limit.");
+            return -1;
+        }
+
+        // Take only as many visitors as there are seats and people waiting.
+        int served = Math.min(capacity, waitingLine.size());
+        for (int i = 0; i < served; i++) {
+            recordVisit(dequeueVisitor());
+        }
+        cycleCount++;
+        System.out.println(id + " completed cycle " + cycleCount + ": served " + served
+                + ", waiting " + waitingLine.size() + ".");
+        return served;
+    }
+
+    /**
+     * Applies the opening rules specific to this attraction type.
+     *
+     * @return a refusal reason, or null when the cycle may proceed
+     */
+    protected abstract String getCycleRefusalReason();
+
+    /**
+     * Checks if anyone is waiting.
+     *
+     * @return {@code true} if at least one visitor is in the queue
+     */
+    protected final boolean hasWaitingVisitors() {
+        return !waitingLine.isEmpty();
     }
 
     // Validates the capacity before construction or assignment.

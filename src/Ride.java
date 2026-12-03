@@ -1,7 +1,7 @@
 // Ride
 
 /**
- * Represents a ride that can close for inspection.
+ * Represents a staffed ride that needs waiting visitors and can close for inspection.
  */
 public final class Ride extends Attraction implements Inspectable {
     private final InspectionState inspection = new InspectionState();
@@ -15,6 +15,21 @@ public final class Ride extends Attraction implements Inspectable {
      */
     public Ride(String id, String name, int capacity) {
         super(id, name, capacity);
+    }
+
+    // Checks for an active inspection, a missing operator or an empty waiting line.
+    @Override
+    protected String getCycleRefusalReason() {
+        if (isUnderInspection()) {
+            return "ride is closed for inspection";
+        }
+        if (getOperator() == null) {
+            return "no operator is assigned";
+        }
+        if (!hasWaitingVisitors()) {
+            return "ride queue is empty";
+        }
+        return null;
     }
 
     /**

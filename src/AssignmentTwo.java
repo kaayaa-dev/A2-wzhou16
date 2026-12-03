@@ -6,7 +6,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Demonstrates and verifies Parts 1 to 3 of the theme park simulation.
+ * Demonstrates and verifies Parts 1 to 5 of the theme park simulation.
  */
 public final class AssignmentTwo {
     // Prevents construction of the console entry point.
@@ -14,9 +14,9 @@ public final class AssignmentTwo {
     }
 
     /**
-     * Runs the requested demonstration, or tests 1 to 3 in order when no argument is given.
+     * Runs the requested demonstration, or tests 1 to 5 in order when no argument is given.
      *
-     * @param args optional command from 1 to 3, or 0 to exit
+     * @param args optional command from 1 to 5, or 0 to exit
      */
     public static void main(String[] args) {
         if (args.length == 0) {
@@ -26,6 +26,10 @@ public final class AssignmentTwo {
             test2();
             // Part 3
             test3();
+            // Part 4
+            test4();
+            // Part 5
+            test5();
             return;
         }
         if (args.length != 1) {
@@ -46,6 +50,12 @@ public final class AssignmentTwo {
             case "3":
                 test3();
                 break;
+            case "4":
+                test4();
+                break;
+            case "5":
+                test5();
+                break;
             default:
                 printUsage();
                 break;
@@ -54,8 +64,8 @@ public final class AssignmentTwo {
 
     // Prints the supported command-line invocations.
     private static void printUsage() {
-        System.out.println("Usage: java -cp out AssignmentTwo [0-3]");
-        System.out.println("Omit the argument to run all tests. Use 0 to exit, or 1-3 to select a test.");
+        System.out.println("Usage: java -cp out AssignmentTwo [0-5]");
+        System.out.println("Omit the argument to run all tests. Use 0 to exit, or 1-5 to select a test.");
     }
 
     // Checks staff details and the age order of three visitors.
@@ -134,6 +144,96 @@ public final class AssignmentTwo {
         ride.dequeueVisitor();
         check(ride.dequeueVisitor() == null, "An empty queue should return no visitor.");
         System.out.println("PASS test3");
+    }
+
+    // Checks visitor identity lookup, total admissions and both history orders.
+    private static void test4() {
+        System.out.println("\n=== test4 | Visit history and sorting ===");
+        Show show = new Show("S04", "Night Parade", 10);
+        Visitor alexHighId = new Visitor(49, "Alex", 29, "Day Pass");
+        Visitor mia = new Visitor(45, "Mia", 16, "Day Pass");
+        Visitor alexLowId = new Visitor(42, "Alex", 34, "Annual Pass");
+        show.recordVisit(alexHighId);
+        show.recordVisit(mia);
+        show.recordVisit(alexLowId);
+
+        Visitor sameId = new Visitor(49, "A different profile", 40, "Evening Pass");
+        check(show.hasServed(sameId), "An independent object with the same ID should match.");
+        check(!show.hasServed(new Visitor(99, "Unknown", 28, "Day Pass")), "An unknown ID should not match.");
+        List<Visitor> byAge = show.getHistoryByAge();
+        List<Visitor> byName = show.getHistoryByNameThenId();
+        show.printVisitCount();
+        show.printHistory();
+        show.printHistoryByAge();
+        show.printHistoryByNameThenId();
+        check(show.getVisitCount() == 3, "Three admissions should be recorded.");
+        check(byAge.equals(Arrays.asList(mia, alexHighId, alexLowId)), "The age order is incorrect.");
+        check(byName.equals(Arrays.asList(alexLowId, alexHighId, mia)), "The two Alex visitors should be in ID order.");
+        check(show.getHistorySnapshot().equals(Arrays.asList(alexHighId, mia, alexLowId)),
+                "Sorting should keep the original history order intact.");
+        System.out.println("PASS test4");
+    }
+
+    // Checks shared batch processing and the different rules for rides and shows.
+    private static void test5() {
+        System.out.println("\n=== test5 | Operating a cycle ===");
+        Staff employee = new Staff(501, "Sam Patel", 33, "Operator");
+        Ride ride = new Ride("R05", "Forest Coaster", 2);
+        Visitor a = new Visitor(51, "A", 18, "Day Pass");
+        Visitor b = new Visitor(52, "B", 19, "Day Pass");
+        Visitor c = new Visitor(53, "C", 20, "Day Pass");
+        ride.enqueueVisitor(a);
+        ride.enqueueVisitor(b);
+        ride.enqueueVisitor(c);
+
+        printState("Before the ride cycle", ride);
+        check(ride.runCycle() == -1, "An unstaffed ride should refuse a cycle.");
+        ride.assignOperator(employee);
+        check(ride.runCycle() == 2, "The first ride cycle should serve two visitors.");
+        printState("After the first ride cycle", ride);
+        check(ride.getQueueSnapshot().equals(Arrays.asList(c)), "C should still be waiting.");
+        check(ride.getHistorySnapshot().equals(Arrays.asList(a, b)), "The ride should have served A and B.");
+        check(ride.getCycleCount() == 1, "The successful ride should have completed one cycle.");
+
+        check(ride.beginInspection(), "The ride should close for inspection.");
+        check(ride.runCycle() == -1, "A closed ride should refuse a cycle.");
+        check(ride.getQueueSnapshot().equals(Arrays.asList(c)) && ride.getCycleCount() == 1,
+                "Refusal should leave the queue and cycle count intact.");
+        ride.finishInspection(employee, true);
+        check(ride.runCycle() == 1, "The reopened ride should serve the remaining visitor.");
+        check(ride.runCycle() == -1 && ride.getCycleCount() == 2, "An empty ride should refuse a cycle.");
+        printState("After serving the last rider", ride);
+
+        Show show = new Show("S05", "Open-Air Theatre", 5);
+        show.assignOperator(employee);
+        List<Visitor> showHistory = Arrays.asList(a, b);
+        show.enqueueVisitor(a);
+        show.enqueueVisitor(b);
+        printState("Before the show with an audience", show);
+        check(show.runCycle() == 2, "The show should serve both waiting visitors.");
+        printState("After the show with an audience", show);
+        check(show.getCycleCount() == 1 && show.getQueueSnapshot().isEmpty()
+                && show.getHistorySnapshot().equals(showHistory),
+                "The first show should clear the queue and record A and B in order.");
+
+        printState("Before the empty show", show);
+        check(show.runCycle() == 0, "A staffed show should run for an empty audience.");
+        printState("After the empty show", show);
+        check(show.getCycleCount() == 2 && show.getQueueSnapshot().isEmpty()
+                && show.getVisitCount() == 2 && show.getHistorySnapshot().equals(showHistory),
+                "The empty show should count as a cycle and keep A and B in the history.");
+        show.removeOperator();
+        check(show.runCycle() == -1 && show.getCycleCount() == 2 && show.getQueueSnapshot().isEmpty()
+                && show.getHistorySnapshot().equals(showHistory),
+                "The unstaffed show should refuse to run and keep its history and cycle count.");
+        System.out.println("PASS test5");
+    }
+
+    // Show the queue, history and cycle count.
+    private static void printState(String label, Attraction attraction) {
+        System.out.println(label + " (" + attraction.getId() + "): cycles " + attraction.getCycleCount());
+        attraction.printQueue();
+        System.out.println("  History (" + attraction.getVisitCount() + "): " + attraction.getHistorySnapshot());
     }
 
     // Fails a demonstration immediately if an expected result is not observed.
