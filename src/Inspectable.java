@@ -26,6 +26,13 @@ public interface Inspectable {
     boolean isUnderInspection();
 
     /**
+     * Reports whether a failed inspection is keeping the facility out of service.
+     *
+     * @return whether a successful reinspection is required
+     */
+    boolean isSuspended();
+
+    /**
      * Stores the outcome and ends the ongoing inspection.
      *
      * @param inspector employee responsible for the inspection
@@ -40,4 +47,3 @@ public interface Inspectable {
      */
     String getLastInspectionResult();
 }
-

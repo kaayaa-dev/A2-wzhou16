@@ -4,7 +4,8 @@
  * Represents a toilet, an inspectable facility outside the attraction family.
  */
 public final class Toilet implements Inspectable {
-    private final String name;
+    private final String id;
+    private String name;
     private final InspectionState inspection = new InspectionState();
 
     /**
@@ -13,7 +14,38 @@ public final class Toilet implements Inspectable {
      * @param name the facility name, which must contain text
      */
     public Toilet(String name) {
+        this(name, name);
+    }
+
+    /**
+     * Creates a toilet with a separate facility ID and display name.
+     *
+     * @param id the nonblank facility ID
+     * @param name the nonblank display name
+     */
+    public Toilet(String id, String name) {
+        this.id = Person.requireText(id, "Toilet ID");
         this.name = Person.requireText(name, "Toilet name");
+    }
+
+    /**
+     * Gets the park facility ID.
+     *
+     * @return the toilet ID
+     */
+    public String getId() {
+        return id;
+    }
+
+    /**
+     * Changes the display name.
+     *
+     * @param name the new nonblank display name
+     */
+    public synchronized void setName(String name) {
+        String previous = this.name;
+        this.name = Person.requireText(name, "Toilet name");
+        System.out.println("[UPDATE] " + id + " name: " + previous + " -> " + this.name + ".");
     }
 
     /**
@@ -22,7 +54,7 @@ public final class Toilet implements Inspectable {
      * @return the toilet's name
      */
     @Override
-    public String getName() {
+    public synchronized String getName() {
         return name;
     }
 
@@ -32,8 +64,8 @@ public final class Toilet implements Inspectable {
      * @return {@code true} if an inspection started
      */
     @Override
-    public boolean beginInspection() {
-        return inspection.begin(name);
+    public synchronized boolean beginInspection() {
+        return inspection.begin(id);
     }
 
     /**
@@ -42,20 +74,25 @@ public final class Toilet implements Inspectable {
      * @return {@code true} while an inspection is in progress
      */
     @Override
-    public boolean isUnderInspection() {
+    public synchronized boolean isUnderInspection() {
         return inspection.isUnderInspection();
     }
 
+    @Override
+    public synchronized boolean isSuspended() {
+        return inspection.isSuspended();
+    }
+
     /**
-     * Records the result of an active inspection and reopens the toilet.
+     * Records the result and opens the toilet only if it passed.
      *
      * @param inspector the staff member who performed the inspection
      * @param passed {@code true} if the toilet passed its inspection
      * @throws IllegalStateException if an inspection is not in progress
      */
     @Override
-    public void finishInspection(Staff inspector, boolean passed) {
-        inspection.finish(name, inspector, passed);
+    public synchronized void finishInspection(Staff inspector, boolean passed) {
+        inspection.finish(id, inspector, passed);
     }
 
     /**
@@ -64,7 +101,7 @@ public final class Toilet implements Inspectable {
      * @return the last result, or a message if no inspection has been completed
      */
     @Override
-    public String getLastInspectionResult() {
+    public synchronized String getLastInspectionResult() {
         return inspection.getLastResult();
     }
 
@@ -73,12 +110,16 @@ public final class Toilet implements Inspectable {
      *
      * @return {@code true} if the toilet is open for use
      */
-    public boolean tryUse() {
+    public synchronized boolean tryUse() {
         if (isUnderInspection()) {
-            System.out.println(name + " cannot be used while closed for inspection.");
+            System.out.println("[REFUSED] " + id + " cannot be used while closed for inspection.");
             return false;
         }
-        System.out.println(name + " is open for use.");
+        if (isSuspended()) {
+            System.out.println("[REFUSED] " + id + " cannot be used after a failed inspection.");
+            return false;
+        }
+        System.out.println("[CHECK] " + id + " is open for use.");
         return true;
     }
 }

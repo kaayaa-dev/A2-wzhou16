@@ -4,6 +4,7 @@
  * Holds the validated details shared by park staff and visitors.
  */
 public abstract class Person {
+    static final int MAX_AGE = 120;
     private final int id;
     private String name;
     private int age;
@@ -13,7 +14,7 @@ public abstract class Person {
      *
      * @param id the positive identifier
      * @param name the nonblank name
-     * @param age the nonnegative age in years
+     * @param age the age in years, from 0 through 120
      * @throws IllegalArgumentException if the ID, name or age is invalid
      */
     protected Person(int id, String name, int age) {
@@ -39,7 +40,7 @@ public abstract class Person {
      *
      * @return the person's name
      */
-    public final String getName() {
+    public final synchronized String getName() {
         return name;
     }
 
@@ -48,42 +49,51 @@ public abstract class Person {
      *
      * @param name the new name, which must contain text
      */
-    public final void setName(String name) {
+    public final synchronized void setName(String name) {
+        String previous = this.name;
         this.name = requireText(name, "Name");
-        System.out.println("Person " + id + " changed name to " + this.name + ".");
+        System.out.println("[UPDATE] Person " + id + " name: " + previous + " -> " + this.name + ".");
     }
 
     /**
      * Gets this person's age in years.
      *
-     * @return the nonnegative age
+     * @return the age in years, from 0 through 120
      */
-    public final int getAge() {
+    public final synchronized int getAge() {
         return age;
     }
 
     /**
-     * Changes the person's age.
+     * Changes this person's age.
      *
-     * @param age the new age in years, which must be nonnegative
+     * @param age the new age in years, from 0 through 120
+     * @throws IllegalStateException if this person's age has been locked
      */
-    public final void setAge(int age) {
-        this.age = requireAge(age);
-        System.out.println("Person " + id + " changed age to " + this.age + ".");
+    public final synchronized void setAge(int age) {
+        int validatedAge = requireAge(age);
+        checkMeasurementChangeAllowed();
+        int previous = this.age;
+        this.age = validatedAge;
+        System.out.println("[UPDATE] Person " + id + " age: " + previous + " -> " + this.age + ".");
+    }
+
+    // Visitors lock both of their measurements on first registration.
+    void checkMeasurementChangeAllowed() {
     }
 
     // Checks a required text field before a model object stores it.
     static String requireText(String value, String field) {
-        if (value == null || value.trim().length() == 0) {
+        if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank.");
         }
         return value;
     }
 
     // Checks an age before construction or assignment.
-    private static int requireAge(int age) {
-        if (age < 0) {
-            throw new IllegalArgumentException("Age must be nonnegative.");
+    static int requireAge(int age) {
+        if (age < 0 || age > MAX_AGE) {
+            throw new IllegalArgumentException("Age must be between 0 and " + MAX_AGE + ".");
         }
         return age;
     }

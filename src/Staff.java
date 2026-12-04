@@ -9,12 +9,12 @@ public final class Staff extends Person {
     private String role;
 
     /**
-     * Creates an employee and records their park role.
+     * Creates an employee with a role at the park.
      *
-     * @param id positive employee ID
-     * @param name employee name
-     * @param age employee age in years
-     * @param role employee role
+     * @param id the positive numeric staff ID
+     * @param name the employee's name, which must contain text
+     * @param age the employee's age in years, from 0 through 120
+     * @param role the employee's role, which must contain text
      */
     public Staff(int id, String name, int age, String role) {
         super(id, name, age);
@@ -22,58 +22,46 @@ public final class Staff extends Person {
     }
 
     /**
-     * Returns the employee's current role.
+     * Gets the employee's current role.
      *
-     * @return the role
+     * @return the staff role
      */
     public String getRole() {
         return role;
     }
 
     /**
-     * Assigns a different role to this employee.
+     * Updates the employee's role.
      *
-     * @param role nonblank role
+     * @param role the new role, which must contain text
      */
     public void setRole(String role) {
+        String previous = this.role;
         this.role = requireText(role, "Role");
-        System.out.println("Staff " + getId() + " changed role to " + this.role + ".");
+        System.out.println("[UPDATE] Staff " + getId() + " role: " + previous + " -> " + this.role + ".");
     }
 
     /**
-     * Inspects any object that honours the {@link Inspectable} contract.
+     * Inspects a facility and records the supplied outcome. A failed facility stays closed.
      *
-     * <p>The object is closed for the duration of the inspection and is
-     * reopened with the recorded outcome. This method deliberately takes
-     * the interface type so a ride and a toilet can be inspected through
-     * exactly the same call.</p>
-     *
-     * @param target facility to inspect
-     * @param passed simulated outcome of the inspection
-     * @return whether the inspection was performed
-     * @throws NullPointerException if {@code target} is null
+     * @param target the facility to inspect, which must not be null
+     * @param passed {@code true} if the simulated inspection passes
+     * @return {@code true} if the inspection was completed, or {@code false} if one was already in progress
      */
     public boolean inspect(Inspectable target, boolean passed) {
         Objects.requireNonNull(target, "Inspection target");
-        System.out.println(getName() + " is inspecting " + target.getName() + ".");
-
         if (!target.beginInspection()) {
-            System.out.println(getName() + " could not start the inspection of "
-                    + target.getName() + " because it is already under inspection.");
             return false;
         }
 
-        System.out.println(target.getName() + " is closed: " + target.isUnderInspection());
         target.finishInspection(this, passed);
-        System.out.println(target.getName() + " inspection finished. Result: "
-                + target.getLastInspectionResult() + ".");
         return true;
     }
 
     /**
-     * Formats all employee details for the console.
+     * Formats the employee's details for display.
      *
-     * @return a readable description of the employee
+     * @return the staff ID, name, age and role as text
      */
     @Override
     public String toString() {
