@@ -122,4 +122,8 @@ public final class Toilet implements Inspectable {
         System.out.println("[CHECK] " + id + " is open for use.");
         return true;
     }
+
+    void restoreInspection(boolean underInspection, boolean suspended, String lastResult) {
+        inspection.restore(underInspection, suspended, lastResult);
+    }
 }

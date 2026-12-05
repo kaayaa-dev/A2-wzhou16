@@ -52,4 +52,11 @@ final class InspectionState {
     String getLastResult() {
         return lastResult;
     }
+
+    // Restores a ride's inspection state without beginning or completing an inspection.
+    void restore(boolean closed, boolean suspended, String result) {
+        lastResult = Person.requireText(result, "Last inspection result");
+        underInspection = closed;
+        this.suspended = suspended;
+    }
 }

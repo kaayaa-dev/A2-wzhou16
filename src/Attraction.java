@@ -475,6 +475,22 @@ public abstract class Attraction {
         return !waitingLine.isEmpty();
     }
 
+    // Restore the history before the park counts it at registration.
+    final synchronized void restoreProgress(int cycles, Staff operator, List<Visitor> queue, List<Visitor> previousVisits) {
+        if (park != null || cycleCount != 0 || !waitingLine.isEmpty() || !history.isEmpty()) {
+            throw new IllegalStateException("Progress can only be restored to an unused, unregistered attraction.");
+        }
+        if (cycles < 0 || Collections.frequency(queue, null) > 0 || Collections.frequency(previousVisits, null) > 0) {
+            throw new IllegalArgumentException("Invalid attraction progress.");
+        }
+
+        // Copy the saved lists in their original order.
+        cycleCount = cycles;
+        this.operator = operator;
+        waitingLine.addAll(queue);
+        history.addAll(previousVisits);
+    }
+
     // Validates the capacity before construction or assignment.
     private static int requireCapacity(int capacity) {
         if (capacity <= 0) {

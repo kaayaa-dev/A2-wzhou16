@@ -157,6 +157,11 @@ public final class Park {
         return new HashMap<>(toilets);
     }
 
+    // The loader calls this on a new park with a roster validated by ID.
+    synchronized void restoreStaffRegistry(Map<Integer, Staff> profiles) {
+        staff.putAll(profiles);
+    }
+
     /**
      * Registers a new visitor or reactivates an archived visitor whose profile matches.
      *
@@ -411,6 +416,15 @@ public final class Park {
 
     synchronized Set<Integer> getRegisteredVisitorIds() {
         return new HashSet<>(registeredVisitorIds);
+    }
+
+    // Called on a new park with validated IDs and profiles from the same backup.
+    synchronized void restoreVisitorRegistry(Map<Integer, Visitor> profiles, Set<Integer> registeredIds) {
+        for (Visitor visitor : profiles.values()) {
+            visitor.lockMeasurements();
+        }
+        visitorProfiles.putAll(profiles);
+        registeredVisitorIds.addAll(registeredIds);
     }
 
     /**

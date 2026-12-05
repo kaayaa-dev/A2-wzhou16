@@ -188,4 +188,9 @@ public final class Ride extends Attraction implements Inspectable {
     public synchronized String getLastInspectionResult() {
         return inspection.getLastResult();
     }
+
+    // Restores the saved inspection fields of a newly reconstructed ride.
+    void restoreInspection(boolean closed, boolean suspended, String lastResult) {
+        inspection.restore(closed, suspended, lastResult);
+    }
 }
