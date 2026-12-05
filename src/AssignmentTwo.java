@@ -11,22 +11,82 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Scanner;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Demonstrates and verifies Parts 1 through 7 of the theme park simulation.
+ * Demonstrates and verifies all eight parts of the theme park simulation.
  */
 public final class AssignmentTwo {
+    private static final Runnable[] DEMONSTRATIONS = {
+        () -> test1(), () -> test2(), () -> test3(), () -> test4(),
+        () -> test5(), () -> test6(), () -> test7(), () -> test8()
+    };
+
+    // Prevents construction of the console entry point.
     private AssignmentTwo() {
     }
 
+    /**
+     * Opens the system menu. A numeric argument can run a demonstration directly for testing.
+     *
+     * @param args optional demonstration number from 1 to 8, or 0 to exit
+     */
     public static void main(String[] args) {
-        test1();
-        test2();
-        test3();
-        test4();
-        test5();
-        test6();
-        test7();
+        if (args.length != 0) {
+            runDirect(args);
+            return;
+        }
+        try (Scanner input = new Scanner(System.in)) {
+            runSystemMenu(new ParkConsole(input));
+        } catch (NoSuchElementException e) {
+            System.out.println("[CHECK] Input closed. Exiting the theme park simulation.");
+        }
+    }
+
+    private static void runSystemMenu(ParkConsole console) {
+        while (true) {
+            int choice = console.choose("ZzPark Theme Park System", "Exit",
+                    "Run all eight demonstrations", "Open interactive park management", "Run one demonstration");
+            switch (choice) {
+                case 0:
+                    System.out.println("[CHECK] Exiting the theme park simulation.");
+                    return;
+                case 1:
+                    for (Runnable demonstration : DEMONSTRATIONS) {
+                        demonstration.run();
+                    }
+                    break;
+                case 2:
+                    console.open();
+                    break;
+                case 3:
+                    int part = console.choose("Select a Demonstration", "Return to Main System Menu",
+                            "Staff and visitors", "Inspection and reinspection", "Waiting lines and transfer",
+                            "Visit history and sorting", "Eligibility and operation", "Park registration and reports",
+                            "Backup and restore", "Concurrent operation");
+                    if (part != 0) {
+                        DEMONSTRATIONS[part - 1].run();
+                    }
+                    break;
+                default:
+                    throw new IllegalStateException("Unexpected system menu choice.");
+            }
+        }
+    }
+
+    private static void runDirect(String[] args) {
+        if (args.length == 1 && args[0].matches("[0-8]")) {
+            int part = Integer.parseInt(args[0]);
+            if (part == 0) {
+                System.out.println("[CHECK] Exiting the theme park simulation.");
+            } else {
+                DEMONSTRATIONS[part - 1].run();
+            }
+        } else {
+            System.out.println("[REFUSED] Use java -cp out AssignmentTwo to open the system menu.");
+        }
     }
 
     // Checks staff and visitor profiles, the natural order and validated updates.
@@ -521,6 +581,37 @@ public final class AssignmentTwo {
     private static void verifyVisitor(Visitor expected, Visitor restored, String description) {
         check(restored != null && restored != expected && expected.sameProfile(restored),
                 "Restored fields differ for " + description + ".");
+    }
+
+    // Runs one cycle per attraction and checks the totals after both workers finish.
+    private static void test8() {
+        System.out.println("[CHECK] Part 8 | Concurrent operation");
+        Park park = new Park();
+        Ride ride = new Ride("R08", "Spin Tower", 2);
+        Show show = new Show("S08", "Ocean Lights", 4);
+        ride.assignOperator(new Staff(801, "Ellis King", 31, "Ride operator"));
+        show.assignOperator(new Staff(802, "Dana Reed", 35, "Show operator"));
+        park.registerAttraction(ride);
+        park.registerAttraction(show);
+
+        registerVisitors(park, new Visitor(81, "Cam", 28, "Day Pass"),
+                new Visitor(82, "Ari", 17, "Day Pass"), new Visitor(86, "Kai", 25, "Day Pass"),
+                new Visitor(83, "Indigo", 21, "Evening Pass"), new Visitor(84, "Micah", 25, "Day Pass"),
+                new Visitor(85, "Reese", 20, "Annual Pass"));
+        check(park.enqueueVisitor("R08", 81) && park.enqueueVisitor("R08", 82) && park.enqueueVisitor("R08", 86),
+                "Three registered visitors should join the ride.");
+        check(park.enqueueVisitor("S08", 83) && park.enqueueVisitor("S08", 84) && park.enqueueVisitor("S08", 85),
+                "Three registered visitors should join the show.");
+        int admissions = ParkOperations.runConcurrentCycles(park, 2, 5, TimeUnit.SECONDS);
+        check(admissions == 5, "The workers should complete the round and report five admissions.");
+        long total = park.getTotalAdmissions();
+        check(total == 5 && ride.getVisitCount() == 2 && show.getVisitCount() == 3,
+                "The workers should finish with 2 ride admissions and 3 show admissions, for a park total of 5.");
+        check(ride.getQueueSnapshot().size() == 1 && show.getQueueSnapshot().isEmpty(),
+                "Only one of the ride's visitors should remain waiting.");
+        System.out.println("[CHECK] Ride " + ride.getVisitCount() + " + Show " + show.getVisitCount()
+                + " = park total " + total + ".");
+        System.out.println("[RESULT] Part 8 PASS");
     }
 
     private static void registerVisitors(Park park, Visitor... visitors) {
