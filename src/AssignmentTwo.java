@@ -1,5 +1,11 @@
 // AssignmentTwo
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -7,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Demonstrates and verifies Parts 1 through 6 of the theme park simulation.
+ * Demonstrates and verifies Parts 1 through 7 of the theme park simulation.
  */
 public final class AssignmentTwo {
     private AssignmentTwo() {
@@ -20,6 +26,7 @@ public final class AssignmentTwo {
         test4();
         test5();
         test6();
+        test7();
     }
 
     // Checks staff and visitor profiles, the natural order and validated updates.
@@ -297,6 +304,223 @@ public final class AssignmentTwo {
         verifyLockedMeasurements(visitor);
         System.out.println("[CHECK] Visitor " + visitorId + " kept locked age and height after deregistration and re-registration.");
         System.out.println("[RESULT] Part 6 PASS");
+    }
+
+    // Checks a normal backup, a missing file, a damaged queue and damaged history.
+    private static void test7() {
+        System.out.println("[CHECK] Part 7 | Backup and restore");
+        try {
+            testBackupFiles();
+        } catch (IOException e) {
+            throw new IllegalStateException("test7 could not prepare its sample files: " + e.getMessage(), e);
+        }
+        System.out.println("[RESULT] Part 7 PASS");
+    }
+
+    private static void testBackupFiles() throws IOException {
+        Park original = new Park();
+        Ride ride = new Ride("R07", "Tidal Wave", 2, 12, 65, 135);
+        Show show = new Show("S07", "Firefly Stage", 1);
+        Staff rideOperator = new Staff(701, "Aria Wong", 37, "Ride operator");
+        Staff showOperator = new Staff(702, "River Jones", 41, "Show operator");
+        Staff inspector = new Staff(703, "Rachel Wu", 36, "Inspector");
+        Visitor a = new Visitor(71, "Emi", 18, "Day Pass", 150, false);
+        Visitor b = new Visitor(72, "Francis", 32, "Annual Pass", 180, false);
+        Visitor c = new Visitor(73, "Jess\\Lee", 27, "Evening Pass", 168, true);
+        Visitor d = new Visitor(74, "Taylor", 20, "Day Pass", 157, false);
+        Visitor idle = new Visitor(75, "Kit", 5, "Child Pass", 105, false);
+
+        registerVisitors(original, a, b, c, d, idle);
+        check(original.registerAttraction(ride) && original.registerAttraction(show), "R07 and S07 should be registered.");
+        ride.assignOperator(rideOperator);
+        show.assignOperator(showOperator);
+        check(ride.enqueueVisitor(b) && ride.enqueueVisitor(a) && ride.enqueueVisitor(d) && ride.enqueueVisitor(c),
+                "The backup ride should queue B, A, D and C.");
+        check(show.enqueueVisitor(c) && show.enqueueVisitor(b) && show.enqueueVisitor(d),
+                "The backup show should queue C, B and D.");
+        check(ride.runCycle() == 2 && show.runCycle() == 1, "Both attractions should have visits and a queue.");
+        check(original.unregisterVisitor(a.getId()), "Visitor 71 should deregister after riding.");
+        check(inspector.inspect(ride, false), "A failed ride inspection should complete before saving.");
+        verifyFailedInspection(ride);
+
+        File directory = createTestBackupDirectory();
+        File normal = new File(directory, "normal.txt");
+        File missing = new File(directory, "missing.txt");
+        File brokenQueue = new File(directory, "bad-queue.txt");
+        File brokenHistory = new File(directory, "bad-history.txt");
+        try {
+            check(ParkIO.save(original, normal), "The normal backup should be saved.");
+            Park restored = ParkIO.load(normal);
+            check(restored != null && restored != original, "The loader should return a fresh park.");
+            Ride restoredRide = verifyBackup(original, restored, ride, show);
+            Visitor restoredIdle = restored.findVisitor(idle.getId());
+            Map<Integer, Visitor> restoredProfiles = restored.getVisitorProfiles();
+            check(restoredIdle != null && restoredIdle == restoredProfiles.get(idle.getId()),
+                    "The active lookup should return the profile for the visitor who never queued.");
+            check(restored.findVisitor(a.getId()) == null, "A history-only visitor must remain deregistered.");
+            Visitor restoredArchive = restoredProfiles.get(a.getId());
+            check(restoredRide.getHistorySnapshot().get(1) == restoredArchive, "History should use the archived object.");
+            verifyLockedMeasurements(restoredArchive);
+            verifyLockedMeasurements(restoredIdle);
+            System.out.println("[CHECK] Normal backup verified: 2 attractions, "
+                    + restored.getRegisteredVisitorIds().size() + " active visitors, "
+                    + restored.getTotalAdmissions() + " admissions, and R07 still suspended.");
+
+            verifyFailedInspection(restoredRide);
+            verifyRideRefused(restoredRide);
+            check(inspector.inspect(restoredRide, true), "The restored ride should complete reinspection.");
+            verifyPassedInspection(restoredRide);
+            check(restoredRide.runCycle() == 2 && restoredRide.getCycleCount() == 2
+                    && restoredRide.getQueueSnapshot().isEmpty()
+                    && restoredRide.getHistorySnapshot().equals(Arrays.asList(b, a, d, c)),
+                    "The restored ride should append its next visits in queue order.");
+            check(restored.getTotalAdmissions() == 5 && original.getTotalAdmissions() == 3
+                    && ride.getQueueSnapshot().equals(Arrays.asList(d, c)) && ride.isSuspended(),
+                    "Running a restored copy should update only its own progress.");
+
+            check(ParkIO.load(missing) == null, "The missing file should fail gracefully.");
+
+            List<String> normalRows = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(new FileReader(normal))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    normalRows.add(line);
+                }
+            }
+            List<String> badQueueRows = new ArrayList<>(normalRows);
+            replaceTestRow(badQueueRows, "QUEUE\tR07\t", "QUEUE\tR07\t999,74,abc,73");
+            writeTestRows(brokenQueue, badQueueRows);
+            Park recovered = ParkIO.load(brokenQueue);
+            check(recovered != null, "The park should load after skipping the two invalid queue entries.");
+            List<Visitor> recoveredQueue = verifyBackup(original, recovered, ride, show).getQueueSnapshot();
+            System.out.println("[CHECK] R07 queue restored to " + recoveredQueue.get(0).getId() + ","
+                    + recoveredQueue.get(1).getId() + ". R07 history, S07 and park total of "
+                    + recovered.getTotalAdmissions() + " verified.");
+
+            List<String> badHistoryRows = new ArrayList<>(normalRows);
+            replaceTestRow(badHistoryRows, "HISTORY\tR07\t", "HISTORY\tR07\t72,999");
+            writeTestRows(brokenHistory, badHistoryRows);
+            check(ParkIO.load(brokenHistory) == null, "An unknown history ID must reject the backup.");
+        } finally {
+            deleteTestFile(brokenHistory);
+            deleteTestFile(brokenQueue);
+            deleteTestFile(normal);
+            deleteTestFile(directory);
+        }
+    }
+
+    private static Ride verifyBackup(Park original, Park restored, Ride ride, Show show) {
+        check(restored.getAttractions().size() == original.getAttractions().size()
+                && restored.getTotalAdmissions() == 3, "The original attractions and three admissions should be restored.");
+        check(restored.getRegisteredVisitorIds().equals(original.getRegisteredVisitorIds()), "Registered IDs differ.");
+        Map<Integer, Visitor> expectedProfiles = original.getVisitorProfiles();
+        Map<Integer, Visitor> restoredProfiles = restored.getVisitorProfiles();
+        check(restoredProfiles.keySet().equals(expectedProfiles.keySet()), "The archived visitor IDs differ.");
+        for (Visitor visitor : expectedProfiles.values()) {
+            verifyVisitor(visitor, restoredProfiles.get(visitor.getId()), "archived visitor " + visitor.getId());
+        }
+        Attraction restoredRide = restored.findAttraction("R07");
+        Attraction restoredShow = restored.findAttraction("S07");
+        verifyRestoredAttraction(ride, restoredRide);
+        verifyRestoredAttraction(show, restoredShow);
+        for (Attraction attraction : Arrays.asList(restoredRide, restoredShow)) {
+            for (Visitor visitor : attraction.getQueueSnapshot()) {
+                check(visitor == restoredProfiles.get(visitor.getId()), "The queue must use the canonical profile.");
+            }
+            for (Visitor visitor : attraction.getHistorySnapshot()) {
+                check(visitor == restoredProfiles.get(visitor.getId()), "The history must use the canonical profile.");
+            }
+        }
+        return (Ride) restoredRide;
+    }
+
+    // Make a new folder for this test's files.
+    private static File createTestBackupDirectory() throws IOException {
+        File directory = new File("a2-park-test");
+        int suffix = 1;
+        while (!directory.mkdir()) {
+            if (!directory.exists()) {
+                throw new IOException("Could not create test directory " + directory + ".");
+            }
+            directory = new File("a2-park-test-" + suffix);
+            suffix++;
+        }
+        return directory;
+    }
+
+    private static void replaceTestRow(List<String> rows, String prefix, String replacement) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).startsWith(prefix)) {
+                rows.set(i, replacement);
+                return;
+            }
+        }
+        throw new IllegalStateException("Missing test record beginning with " + prefix);
+    }
+
+    // Write the sample rows one line at a time.
+    private static void writeTestRows(File file, List<String> rows) throws IOException {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
+            for (String row : rows) {
+                writer.write(row);
+                writer.newLine();
+            }
+        }
+    }
+
+    // Remove a test file if it was created.
+    private static void deleteTestFile(File file) {
+        try {
+            if (file.exists() && !file.delete()) {
+                System.out.println("[REFUSED] Could not clean up test file " + file + ".");
+            }
+        } catch (RuntimeException e) {
+            System.out.println("[REFUSED] Could not clean up test file " + file + ": " + e.getMessage());
+        }
+    }
+
+    // Checks all fields and visitor details for one restored attraction.
+    private static void verifyRestoredAttraction(Attraction expected, Attraction restored) {
+        check(restored != null && restored != expected, "Load should recreate attraction " + expected.getId() + ".");
+        boolean sameType = (expected instanceof Ride && restored instanceof Ride)
+                || (expected instanceof Show && restored instanceof Show);
+        check(sameType && restored.getId().equals(expected.getId())
+                && restored.getName().equals(expected.getName()) && restored.getCapacity() == expected.getCapacity()
+                && restored.getCycleCount() == expected.getCycleCount(), "Restored attraction fields differ.");
+        if (expected instanceof Ride) {
+            Ride expectedRide = (Ride) expected;
+            Ride restoredRide = (Ride) restored;
+            check(restoredRide.isUnderInspection() == expectedRide.isUnderInspection()
+                    && restoredRide.isSuspended() == expectedRide.isSuspended()
+                    && restoredRide.getLastInspectionResult().equals(expectedRide.getLastInspectionResult()),
+                    "Restored ride inspection fields differ.");
+            check(restoredRide.getMinimumAge() == expectedRide.getMinimumAge()
+                    && restoredRide.getMaximumAge() == expectedRide.getMaximumAge()
+                    && restoredRide.getMinimumHeightCm() == expectedRide.getMinimumHeightCm(),
+                    "Restored ride eligibility rules differ.");
+        }
+        Staff expectedOperator = expected.getOperator();
+        Staff restoredOperator = restored.getOperator();
+        check(restoredOperator != null && restoredOperator != expectedOperator
+                && restoredOperator.getId() == expectedOperator.getId()
+                && restoredOperator.getName().equals(expectedOperator.getName())
+                && restoredOperator.getAge() == expectedOperator.getAge()
+                && restoredOperator.getRole().equals(expectedOperator.getRole()), "Restored operator fields differ.");
+        verifyVisitors(expected.getQueueSnapshot(), restored.getQueueSnapshot());
+        verifyVisitors(expected.getHistorySnapshot(), restored.getHistorySnapshot());
+    }
+
+    // Compare the visitor details as well as the order.
+    private static void verifyVisitors(List<Visitor> expected, List<Visitor> restored) {
+        check(expected.size() == restored.size(), "Restored visitor list size differs.");
+        for (int i = 0; i < expected.size(); i++) {
+            verifyVisitor(expected.get(i), restored.get(i), "visitor at position " + (i + 1));
+        }
+    }
+
+    private static void verifyVisitor(Visitor expected, Visitor restored, String description) {
+        check(restored != null && restored != expected && expected.sameProfile(restored),
+                "Restored fields differ for " + description + ".");
     }
 
     private static void registerVisitors(Park park, Visitor... visitors) {
