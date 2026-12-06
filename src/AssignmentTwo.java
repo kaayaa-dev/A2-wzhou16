@@ -1,4 +1,4 @@
-// AssignmentTwo
+// AssignmentTwo.java
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -20,8 +20,14 @@ import java.util.concurrent.TimeUnit;
  */
 public final class AssignmentTwo {
     private static final Runnable[] DEMONSTRATIONS = {
-        () -> test1(), () -> test2(), () -> test3(), () -> test4(),
-        () -> test5(), () -> test6(), () -> test7(), () -> test8()
+        () -> test1(), // Part 1: Staff and visitor profiles
+        () -> test2(), // Part 2: Inspection and reinspection
+        () -> test3(), // Part 3: Waiting lines, cancellation and transfer
+        () -> test4(), // Part 4: Visit history and sorting
+        () -> test5(), // Part 5: Eligibility and operating cycles
+        () -> test6(), // Part 6: Registration and park attendance
+        () -> test7(), // Part 7: Backup and restore
+        () -> test8()  // Part 8: Concurrent operation
     };
 
     // Prevents construction of the console entry point.
@@ -29,7 +35,8 @@ public final class AssignmentTwo {
     }
 
     /**
-     * Opens the system menu. A numeric argument can run a demonstration directly for testing.
+     * Runs all eight demonstrations before opening the interactive console.
+     * A numeric argument runs only the selected demonstration.
      *
      * @param args optional demonstration number from 1 to 8, or 0 to exit
      */
@@ -38,46 +45,25 @@ public final class AssignmentTwo {
             runDirect(args);
             return;
         }
+        for (int i = 0; i < DEMONSTRATIONS.length; i++) {
+            if (i > 0) {
+                System.out.println();
+            }
+            DEMONSTRATIONS[i].run();
+        }
+        System.out.println();
+        System.out.println("[CHECK] All eight demonstrations finished. Opening the interactive console.");
         try (Scanner input = new Scanner(System.in)) {
-            runSystemMenu(new ParkConsole(input));
+            new ParkConsole(input).open();
+            System.out.println("[CHECK] Exiting the theme park simulation.");
         } catch (NoSuchElementException e) {
             System.out.println("[CHECK] Input closed. Exiting the theme park simulation.");
         }
     }
 
-    private static void runSystemMenu(ParkConsole console) {
-        while (true) {
-            int choice = console.choose("ZzPark Theme Park System", "Exit",
-                    "Run all eight demonstrations", "Open interactive park management", "Run one demonstration");
-            switch (choice) {
-                case 0:
-                    System.out.println("[CHECK] Exiting the theme park simulation.");
-                    return;
-                case 1:
-                    for (Runnable demonstration : DEMONSTRATIONS) {
-                        demonstration.run();
-                    }
-                    break;
-                case 2:
-                    console.open();
-                    break;
-                case 3:
-                    int part = console.choose("Select a Demonstration", "Return to Main System Menu",
-                            "Staff and visitors", "Inspection and reinspection", "Waiting lines and transfer",
-                            "Visit history and sorting", "Eligibility and operation", "Park registration and reports",
-                            "Backup and restore", "Concurrent operation");
-                    if (part != 0) {
-                        DEMONSTRATIONS[part - 1].run();
-                    }
-                    break;
-                default:
-                    throw new IllegalStateException("Unexpected system menu choice.");
-            }
-        }
-    }
-
     private static void runDirect(String[] args) {
-        if (args.length == 1 && args[0].matches("[0-8]")) {
+        if (args.length == 1 && args[0].length() == 1
+                && args[0].charAt(0) >= '0' && args[0].charAt(0) <= '8') {
             int part = Integer.parseInt(args[0]);
             if (part == 0) {
                 System.out.println("[CHECK] Exiting the theme park simulation.");
@@ -85,13 +71,18 @@ public final class AssignmentTwo {
                 DEMONSTRATIONS[part - 1].run();
             }
         } else {
-            System.out.println("[REFUSED] Use java -cp out AssignmentTwo to open the system menu.");
+            System.out.println("[REFUSED] Use java -cp out AssignmentTwo [1-8]."
+                    + " Omit the argument to run all eight demonstrations and open the interactive console.");
         }
+    }
+
+    private static void printPartHeading(int part, String title) {
+        System.out.println("=== Part " + part + " | " + title + " ===");
     }
 
     // Checks staff and visitor profiles, the natural order and validated updates.
     private static void test1() {
-        System.out.println("[CHECK] Part 1 | Staff and visitors");
+        printPartHeading(1, "Staff and visitors");
         Staff operator = new Staff(101, "Maya Chen", 34, "Operator");
         Staff inspector = new Staff(102, "Jordan Lee", 29, "Inspector");
         Visitor eldest = new Visitor(11, "Harper", 42, "Annual Pass", 175, false);
@@ -114,13 +105,13 @@ public final class AssignmentTwo {
 
         youngest.setTicketType("Family Pass");
         check("Family Pass".equals(youngest.getTicketType()), "A valid ticket update should succeed.");
-        expectRejected(IllegalArgumentException.class, "Visitor 12 set age to -1", () -> youngest.setAge(-1));
-        expectRejected(IllegalArgumentException.class, "Visitor 12 set age to 121", () -> youngest.setAge(121));
-        expectRejected(IllegalArgumentException.class, "Visitor 12 set height to 0 cm", () -> youngest.setHeightCm(0));
-        expectRejected(IllegalArgumentException.class, "Visitor 12 set height to 301 cm", () -> youngest.setHeightCm(301));
-        requireRejection(IllegalArgumentException.class, "Create staff 103 with age 121",
+        expectIllegalArgument("Visitor 12 set age to -1", true, () -> youngest.setAge(-1));
+        expectIllegalArgument("Visitor 12 set age to 121", true, () -> youngest.setAge(121));
+        expectIllegalArgument("Visitor 12 set height to 0 cm", true, () -> youngest.setHeightCm(0));
+        expectIllegalArgument("Visitor 12 set height to 301 cm", true, () -> youngest.setHeightCm(301));
+        expectIllegalArgument("Create staff 103 with age 121", false,
                 () -> new Staff(103, "Pat", 121, "Operator"));
-        requireRejection(IllegalArgumentException.class, "Create visitor 15 with height 0 cm",
+        expectIllegalArgument("Create visitor 15 with height 0 cm", false,
                 () -> new Visitor(15, "Jo", 5, "Child Pass", 0, false));
         check(youngest.getAge() == 5 && youngest.getHeightCm() == 105, "Invalid updates should keep the old values.");
         System.out.println("[CHECK] Visitor 12 kept age " + youngest.getAge() + " and height "
@@ -130,7 +121,7 @@ public final class AssignmentTwo {
 
     // Checks both inspection outcomes on facilities sharing the same interface.
     private static void test2() {
-        System.out.println("[CHECK] Part 2 | Attractions and inspection");
+        printPartHeading(2, "Attractions and inspection");
         Staff operator = new Staff(201, "Sam Patel", 33, "Operator");
         Staff inspector = new Staff(202, "Jordan Lee", 29, "Inspector");
         Ride ride = new Ride("R02", "River Rapids", 4);
@@ -145,7 +136,12 @@ public final class AssignmentTwo {
         ride.assignOperator(operator);
         ride.enqueueVisitor(new Visitor(21, "Lee", 20, "Day Pass", 165, false));
 
-        check(inspector.inspect(ride, false), "A failed outcome can complete an inspection.");
+        check(ride.beginInspection(), "The ride should close when inspection begins.");
+        boolean underInspection = ride.isUnderInspection();
+        System.out.println("[CHECK] " + ride.getId() + " isUnderInspection(): " + underInspection + ".");
+        check(underInspection, "The ride should report that inspection is in progress.");
+        verifyRideRefused(ride);
+        ride.finishInspection(inspector, false);
         verifyFailedInspection(ride);
         verifyRideRefused(ride);
         check(inspector.inspect(ride, true), "The ride should complete reinspection.");
@@ -174,7 +170,7 @@ public final class AssignmentTwo {
 
     // Checks FIFO, cancellation by confirmation and transfer after validating both queues.
     private static void test3() {
-        System.out.println("[CHECK] Part 3 | Waiting line, cancellation and transfer");
+        printPartHeading(3, "Waiting line, cancellation and transfer");
         Park park = new Park();
         Ride ride = new Ride("R03", "Carousel", 3);
         Ride strict = new Ride("R03X", "Ridge Drop", 2, 25, 60, 160);
@@ -184,7 +180,7 @@ public final class AssignmentTwo {
         Visitor c = new Visitor(33, "C", 22, "Day Pass", 165, false);
         Visitor d = new Visitor(34, "D", 24, "Day Pass", 170, false);
         Visitor e = new Visitor(35, "E", 26, "Day Pass", 175, false);
-        registerVisitors(park, a, b, c, d, e);
+        registerVisitors(park, new Visitor[]{a, b, c, d, e});
         check(park.registerAttraction(ride) && park.registerAttraction(strict) && park.registerAttraction(show),
                 "The queue destinations should be registered.");
 
@@ -225,7 +221,7 @@ public final class AssignmentTwo {
 
     // Checks visitor identity lookup, total admissions and both history orders.
     private static void test4() {
-        System.out.println("[CHECK] Part 4 | Visit history and sorting");
+        printPartHeading(4, "Visit history and sorting");
         Show show = new Show("S04", "Night Parade", 10);
         Visitor alexHighId = new Visitor(49, "Alex", 29, "Day Pass");
         Visitor mia = new Visitor(45, "Mia", 16, "Day Pass");
@@ -253,7 +249,7 @@ public final class AssignmentTwo {
 
     // Checks qualification, cycle processing, refusals and an empty show.
     private static void test5() {
-        System.out.println("[CHECK] Part 5 | Eligibility and operating a cycle");
+        printPartHeading(5, "Eligibility and operating a cycle");
         Staff operator = new Staff(501, "Sam Patel", 33, "Operator");
         Staff inspector = new Staff(502, "Drew Lin", 38, "Inspector");
         Ride ride = new Ride("R05", "Family Coaster", 2, 3, 80, 95);
@@ -311,7 +307,7 @@ public final class AssignmentTwo {
 
     // Checks active lookup and historical statistics after a visitor deregisters.
     private static void test6() {
-        System.out.println("[CHECK] Part 6 | Park registration and attendance");
+        printPartHeading(6, "Park registration and attendance");
         Park park = new Park();
         Ride ride = new Ride("R06", "Bumper Cars", 1);
         Show show = new Show("S06", "Puppet Theatre", 6);
@@ -320,7 +316,7 @@ public final class AssignmentTwo {
         Visitor visitor = new Visitor(42, "Charlie", 27, "Day Pass", 168, false);
         int visitorId = visitor.getId();
 
-        registerVisitors(park, visitor);
+        registerVisitors(park, new Visitor[]{visitor});
         check(park.findVisitor(visitorId) == visitor, "The active lookup should return the canonical visitor.");
         check(park.registerAttraction(ride) && park.registerAttraction(show), "Both attractions should be registered.");
         check(park.findAttraction("R06") == ride && park.findAttraction("S06") == show,
@@ -368,7 +364,7 @@ public final class AssignmentTwo {
 
     // Checks a normal backup, a missing file, a damaged queue and damaged history.
     private static void test7() {
-        System.out.println("[CHECK] Part 7 | Backup and restore");
+        printPartHeading(7, "Backup and restore");
         try {
             testBackupFiles();
         } catch (IOException e) {
@@ -390,7 +386,7 @@ public final class AssignmentTwo {
         Visitor d = new Visitor(74, "Taylor", 20, "Day Pass", 157, false);
         Visitor idle = new Visitor(75, "Kit", 5, "Child Pass", 105, false);
 
-        registerVisitors(original, a, b, c, d, idle);
+        registerVisitors(original, new Visitor[]{a, b, c, d, idle});
         check(original.registerAttraction(ride) && original.registerAttraction(show), "R07 and S07 should be registered.");
         ride.assignOperator(rideOperator);
         show.assignOperator(showOperator);
@@ -425,6 +421,11 @@ public final class AssignmentTwo {
             System.out.println("[CHECK] Normal backup verified: 2 attractions, "
                     + restored.getRegisteredVisitorIds().size() + " active visitors, "
                     + restored.getTotalAdmissions() + " admissions, and R07 still suspended.");
+            for (Attraction attraction : restored.getAttractions()) {
+                System.out.println("[CHECK] " + attraction.getId() + " restored operator ID: "
+                        + attraction.getOperator().getId() + ".");
+                attraction.printState("Restored state");
+            }
 
             verifyFailedInspection(restoredRide);
             verifyRideRefused(restoredRide);
@@ -438,6 +439,7 @@ public final class AssignmentTwo {
                     && ride.getQueueSnapshot().equals(Arrays.asList(d, c)) && ride.isSuspended(),
                     "Running a restored copy should update only its own progress.");
 
+            System.out.println("[TEST] Load a missing backup and expect a file-not-found error.");
             check(ParkIO.load(missing) == null, "The missing file should fail gracefully.");
 
             List<String> normalRows = new ArrayList<>();
@@ -450,6 +452,7 @@ public final class AssignmentTwo {
             List<String> badQueueRows = new ArrayList<>(normalRows);
             replaceTestRow(badQueueRows, "QUEUE\tR07\t", "QUEUE\tR07\t999,74,abc,73");
             writeTestRows(brokenQueue, badQueueRows);
+            System.out.println("[TEST] Load a damaged queue and expect invalid queue entries to be skipped.");
             Park recovered = ParkIO.load(brokenQueue);
             check(recovered != null, "The park should load after skipping the two invalid queue entries.");
             List<Visitor> recoveredQueue = verifyBackup(original, recovered, ride, show).getQueueSnapshot();
@@ -460,6 +463,7 @@ public final class AssignmentTwo {
             List<String> badHistoryRows = new ArrayList<>(normalRows);
             replaceTestRow(badHistoryRows, "HISTORY\tR07\t", "HISTORY\tR07\t72,999");
             writeTestRows(brokenHistory, badHistoryRows);
+            System.out.println("[TEST] Load a damaged history and expect the invalid reference to prevent restore.");
             check(ParkIO.load(brokenHistory) == null, "An unknown history ID must reject the backup.");
         } finally {
             deleteTestFile(brokenHistory);
@@ -585,7 +589,7 @@ public final class AssignmentTwo {
 
     // Runs one cycle per attraction and checks the totals after both workers finish.
     private static void test8() {
-        System.out.println("[CHECK] Part 8 | Concurrent operation");
+        printPartHeading(8, "Concurrent operation");
         Park park = new Park();
         Ride ride = new Ride("R08", "Spin Tower", 2);
         Show show = new Show("S08", "Ocean Lights", 4);
@@ -594,10 +598,14 @@ public final class AssignmentTwo {
         park.registerAttraction(ride);
         park.registerAttraction(show);
 
-        registerVisitors(park, new Visitor(81, "Cam", 28, "Day Pass"),
-                new Visitor(82, "Ari", 17, "Day Pass"), new Visitor(86, "Kai", 25, "Day Pass"),
-                new Visitor(83, "Indigo", 21, "Evening Pass"), new Visitor(84, "Micah", 25, "Day Pass"),
-                new Visitor(85, "Reese", 20, "Annual Pass"));
+        registerVisitors(park, new Visitor[]{
+            new Visitor(81, "Cam", 28, "Day Pass"),
+            new Visitor(82, "Ari", 17, "Day Pass"),
+            new Visitor(86, "Kai", 25, "Day Pass"),
+            new Visitor(83, "Indigo", 21, "Evening Pass"),
+            new Visitor(84, "Micah", 25, "Day Pass"),
+            new Visitor(85, "Reese", 20, "Annual Pass")
+        });
         check(park.enqueueVisitor("R08", 81) && park.enqueueVisitor("R08", 82) && park.enqueueVisitor("R08", 86),
                 "Three registered visitors should join the ride.");
         check(park.enqueueVisitor("S08", 83) && park.enqueueVisitor("S08", 84) && park.enqueueVisitor("S08", 85),
@@ -614,7 +622,7 @@ public final class AssignmentTwo {
         System.out.println("[RESULT] Part 8 PASS");
     }
 
-    private static void registerVisitors(Park park, Visitor... visitors) {
+    private static void registerVisitors(Park park, Visitor[] visitors) {
         for (Visitor visitor : visitors) {
             check(park.registerVisitor(visitor), "Could not register visitor " + visitor.getId() + ".");
         }
@@ -623,25 +631,30 @@ public final class AssignmentTwo {
     private static void verifyLockedMeasurements(Visitor visitor) {
         int age = visitor.getAge();
         int height = visitor.getHeightCm();
-        requireRejection(IllegalStateException.class, "Visitor " + visitor.getId() + " change age",
+        expectIllegalState("Visitor " + visitor.getId() + " change age",
                 () -> visitor.setAge(age + 1));
-        requireRejection(IllegalStateException.class, "Visitor " + visitor.getId() + " change height",
+        expectIllegalState("Visitor " + visitor.getId() + " change height",
                 () -> visitor.setHeightCm(height + 1));
         check(age == visitor.getAge() && height == visitor.getHeightCm(), "Locked measurements should stay the same.");
     }
 
-    private static void expectRejected(Class<? extends RuntimeException> expected, String operation, Runnable action) {
-        System.out.println("[REFUSED] " + operation + ": " + requireRejection(expected, operation, action));
-    }
-
-    private static String requireRejection(Class<? extends RuntimeException> expected, String operation, Runnable action) {
+    private static void expectIllegalArgument(String operation, boolean logRejection, Runnable action) {
         try {
             action.run();
-        } catch (RuntimeException e) {
-            if (!expected.isInstance(e)) {
-                throw e;
+        } catch (IllegalArgumentException e) {
+            if (logRejection) {
+                System.out.println("[REFUSED] " + operation + ": " + e.getMessage());
             }
-            return e.getMessage();
+            return;
+        }
+        throw new IllegalStateException(operation + " should have been rejected.");
+    }
+
+    private static void expectIllegalState(String operation, Runnable action) {
+        try {
+            action.run();
+        } catch (IllegalStateException e) {
+            return;
         }
         throw new IllegalStateException(operation + " should have been rejected.");
     }

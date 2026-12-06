@@ -1,3 +1,5 @@
+// ParkConsole.java
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,7 +13,10 @@ import java.util.function.Consumer;
  * Handles console input and keeps the interactive park across menu changes.
  */
 final class ParkConsole {
-    private enum InspectionAction { START, FINISH, RUN, STATUS }
+    private static final int START_INSPECTION = 9;
+    private static final int FINISH_INSPECTION = 10;
+    private static final int INSPECT_NOW = 11;
+    private static final int VIEW_INSPECTION_STATUS = 12;
 
     private final Scanner input;
     private Park currentPark;
@@ -21,17 +26,13 @@ final class ParkConsole {
     }
 
     void open() {
-        if (currentPark == null) {
-            startSamplePark();
-        } else {
-            System.out.println("[CHECK] Continuing the current park.");
-        }
-        runMenu("Interactive Park Management", "Return to Main System Menu", choice -> openCategory(choice),
-                "Visitor Management", "Queue Management", "Attraction and Staff Operations",
-                "History and Park Reports", "Park Session and Data");
+        startSamplePark();
+        runMenu("Interactive Park Management", "Exit Interactive Console", choice -> openCategory(choice),
+                new String[]{"Visitor Management", "Queue Management", "Attraction and Staff Operations",
+                    "History and Park Reports", "Park Session and Data"});
     }
 
-    int choose(String title, String back, String... options) {
+    int choose(String title, String back, String[] options) {
         System.out.println("=== " + title + " ===");
         for (int i = 0; i < options.length; i++) {
             System.out.println((i + 1) + ". " + options[i]);
@@ -40,7 +41,7 @@ final class ParkConsole {
         return readInt("Choice", 0, options.length);
     }
 
-    private void runMenu(String title, String back, Consumer<Integer> handle, String... options) {
+    private void runMenu(String title, String back, Consumer<Integer> handle, String[] options) {
         int choice;
         while ((choice = choose(title, back, options)) != 0) {
             try {
@@ -56,32 +57,32 @@ final class ParkConsole {
         switch (category) {
             case 1:
                 runMenu("Visitor Management", back, choice -> visitorAction(choice),
-                        "Register visitor", "Find active visitor", "View profiles and registration status",
-                        "Change visitor name", "Change visitor ticket", "Deregister visitor", "Re-register visitor",
-                        "Try changing visitor age", "Try changing visitor height");
+                        new String[]{"Register visitor", "Find active visitor", "View profiles and registration status",
+                            "Change visitor name", "Change visitor ticket", "Deregister visitor", "Re-register visitor",
+                            "Try changing visitor age", "Try changing visitor height"});
                 break;
             case 2:
                 runMenu("Queue Management", back, choice -> queueAction(choice),
-                        "Join queue", "View queue", "Cancel a queue entry", "Transfer to another queue",
-                        "Take the next waiting visitor");
+                        new String[]{"Join queue", "View queue", "Cancel a queue entry", "Transfer to another queue",
+                            "Take the next waiting visitor"});
                 break;
             case 3:
                 runMenu("Attraction and Staff Operations", back, choice -> facilityAction(choice),
-                        "List facilities and staff", "Register a facility", "Find a facility",
-                        "Modify a facility", "Assign an operator", "Remove an operator", "Set ride eligibility",
-                        "Operate one cycle", "Start an inspection", "Finish an inspection",
-                        "Inspect or reinspect now", "View inspection status", "Register staff");
+                        new String[]{"List facilities and staff", "Register a facility", "Find a facility",
+                            "Modify a facility", "Assign an operator", "Remove an operator", "Set ride eligibility",
+                            "Operate one cycle", "Start an inspection", "Finish an inspection",
+                            "Inspect or reinspect now", "View inspection status", "Register staff"});
                 break;
             case 4:
                 runMenu("History and Park Reports", back, choice -> reportAction(choice),
-                        "View admission history and visit count", "Check whether a visitor was served",
-                        "Print history by age", "Print history by name then ID", "View park totals",
-                        "View visits by visitor ID, including deregistered visitors");
+                        new String[]{"View admission history and visit count", "Check whether a visitor was served",
+                            "Print history by age", "Print history by name then ID", "View park totals",
+                            "View visits by visitor ID, including deregistered visitors"});
                 break;
             case 5:
                 runMenu("Park Session and Data", back, choice -> sessionAction(choice),
-                        "Save the current park", "Restore a park backup", "View the current park summary",
-                        "Start a new sample park");
+                        new String[]{"Save the current park", "Restore a park backup", "View the current park summary",
+                            "Start a new sample park"});
                 break;
             default:
                 throw new IllegalStateException("Unexpected category.");
@@ -237,17 +238,11 @@ final class ParkConsole {
                     }
                 });
                 break;
-            case 9:
-                inspect(InspectionAction.START);
-                break;
-            case 10:
-                inspect(InspectionAction.FINISH);
-                break;
-            case 11:
-                inspect(InspectionAction.RUN);
-                break;
-            case 12:
-                inspect(InspectionAction.STATUS);
+            case START_INSPECTION:
+            case FINISH_INSPECTION:
+            case INSPECT_NOW:
+            case VIEW_INSPECTION_STATUS:
+                inspect(choice);
                 break;
             case 13:
                 currentPark.registerStaff(new Staff(staffId(), readText("Name"),
@@ -306,7 +301,7 @@ final class ParkConsole {
         ((Ride) attraction).setEligibilityRules(minimumAge, maximumAge, minimumHeight);
     }
 
-    private void inspect(InspectionAction action) {
+    private void inspect(int action) {
         String id = readText("Ride or toilet ID");
         Attraction attraction = currentPark.findAttraction(id);
         Inspectable target = attraction instanceof Inspectable ? (Inspectable) attraction : currentPark.findToilet(id);
@@ -314,9 +309,9 @@ final class ParkConsole {
             System.out.println("[REFUSED] " + id + " is not a registered Ride or Toilet.");
             return;
         }
-        if (action == InspectionAction.STATUS) {
+        if (action == VIEW_INSPECTION_STATUS) {
             System.out.println("[CHECK] " + id + " inspection: " + inspectionStatus(target) + ".");
-        } else if (action == InspectionAction.START) {
+        } else if (action == START_INSPECTION) {
             target.beginInspection();
         } else {
             Staff inspector = selectStaff();
@@ -324,7 +319,7 @@ final class ParkConsole {
                 return;
             }
             boolean passed = confirm("Did the inspection pass (n records FAIL)");
-            if (action == InspectionAction.FINISH) {
+            if (action == FINISH_INSPECTION) {
                 target.finishInspection(inspector, passed);
             } else {
                 inspector.inspect(target, passed);
