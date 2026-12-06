@@ -17,7 +17,7 @@ public abstract class Attraction {
     private int capacity;
     private Staff operator;
     private int cycleCount;
-    private volatile Park park;
+    private Park park; // Guarded by this attraction's monitor.
     private final Queue<Visitor> waitingLine = new ArrayDeque<>();
     private final ArrayList<Visitor> history = new ArrayList<>();
 
@@ -126,12 +126,14 @@ public abstract class Attraction {
      */
     public final boolean enqueueVisitor(Visitor visitor) {
         Objects.requireNonNull(visitor, "Visitor");
+        Park owner;
         synchronized (this) {
-            if (park == null) {
+            owner = park;
+            if (owner == null) {
                 return screenAndQueue(visitor);
             }
         }
-        return park.enqueueVisitor(id, visitor.getId());
+        return owner.enqueueVisitor(id, visitor.getId());
     }
 
     final synchronized boolean screenAndQueue(Visitor visitor) {
@@ -170,12 +172,14 @@ public abstract class Attraction {
      * @return the next visitor, or {@code null} if the line is empty
      */
     public final Visitor dequeueVisitor() {
+        Park owner;
         synchronized (this) {
-            if (park == null) {
+            owner = park;
+            if (owner == null) {
                 return pollQueue();
             }
         }
-        return park.dequeueVisitor(this);
+        return owner.dequeueVisitor(this);
     }
 
     final synchronized Visitor pollQueue() {
@@ -196,12 +200,14 @@ public abstract class Attraction {
      * @return whether a matching entry was removed
      */
     public final boolean cancelQueueByVisitorId(int visitorId, boolean confirmed) {
+        Park owner;
         synchronized (this) {
-            if (park == null) {
+            owner = park;
+            if (owner == null) {
                 return cancelQueueEntry(visitorId, confirmed);
             }
         }
-        return park.cancelQueue(id, visitorId, confirmed);
+        return owner.cancelQueue(id, visitorId, confirmed);
     }
 
     final synchronized boolean cancelQueueEntry(int visitorId, boolean confirmed) {
@@ -239,6 +245,10 @@ public abstract class Attraction {
      */
     public final synchronized void printQueue() {
         System.out.println("[CHECK] " + id + " queue (" + waitingLine.size() + "):");
+        if (waitingLine.isEmpty()) {
+            System.out.println("[CHECK]   (empty)");
+            return;
+        }
         Iterator<Visitor> visitors = waitingLine.iterator();
         while (visitors.hasNext()) {
             Visitor visitor = visitors.next();
@@ -273,13 +283,15 @@ public abstract class Attraction {
      */
     public final void recordVisit(Visitor visitor) {
         Objects.requireNonNull(visitor, "Visitor");
+        Park owner;
         synchronized (this) {
-            if (park == null) {
+            owner = park;
+            if (owner == null) {
                 addVisit(visitor);
                 return;
             }
         }
-        park.recordVisit(this, visitor.getId());
+        owner.recordVisit(this, visitor.getId());
     }
 
     final synchronized void addVisit(Visitor visitor) {
@@ -288,7 +300,7 @@ public abstract class Attraction {
                 + visitor.getId() + ").");
     }
 
-    final Park getPark() {
+    final synchronized Park getPark() {
         return park;
     }
 
@@ -396,6 +408,10 @@ public abstract class Attraction {
     // Prints the supplied history in its current order.
     private void printHistory(String order, List<Visitor> entries) {
         System.out.println("[CHECK] " + id + " history " + order + ":");
+        if (entries.isEmpty()) {
+            System.out.println("[CHECK]   (empty)");
+            return;
+        }
         Iterator<Visitor> visitors = entries.iterator();
         while (visitors.hasNext()) {
             Visitor visitor = visitors.next();
@@ -420,19 +436,22 @@ public abstract class Attraction {
      *         such as an empty show, or {@code -1} if the cycle was refused
      */
     public final int runCycle() {
+        Park owner;
         synchronized (this) {
-            if (park == null) {
+            owner = park;
+            if (owner == null) {
                 return runLocalCycle();
             }
         }
-        return park.runCycle(this);
+        return owner.runCycle(this);
     }
 
     // Each worker owns one attraction. Publish the admissions after releasing its lock.
     final int runWorkerCycle() {
         int served = runLocalCycle();
         if (served > 0) {
-            park.recordAdmissions(served);
+            Park owner = getPark();
+            owner.recordAdmissions(served);
         }
         return served;
     }
@@ -451,7 +470,10 @@ public abstract class Attraction {
         // Take only as many visitors as there are seats and people waiting.
         int served = Math.min(capacity, waitingLine.size());
         for (int i = 0; i < served; i++) {
-            history.add(waitingLine.remove());
+            Visitor visitor = waitingLine.remove();
+            history.add(visitor);
+            System.out.println("[UPDATE] " + id + " served " + visitor.getName()
+                    + " (visitor " + visitor.getId() + ").");
         }
         cycleCount++;
         System.out.println("[UPDATE] " + id + " completed cycle " + cycleCount + ": served " + served
