@@ -6,8 +6,6 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -23,7 +21,6 @@ import java.util.Set;
  */
 public final class ParkIO {
     private static final String HEADER = "PARK\t3";
-    private static final String LEGACY_HEADER = "PARK\t2";
 
     // Prevents construction of this class of file operations.
     private ParkIO() {
@@ -60,9 +57,9 @@ public final class ParkIO {
             temp = File.createTempFile("park-backup-", ".tmp", destination.getParentFile());
             writePark(temp, park);
 
-            boolean hasPrevious = Files.exists(destination.toPath(), LinkOption.NOFOLLOW_LINKS);
+            boolean hasPrevious = destination.exists();
             if (hasPrevious) {
-                if (Files.exists(previous.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                if (previous.exists()) {
                     throw new IOException("The backup path is already in use: " + previous + ".");
                 }
                 if (!destination.renameTo(previous)) {
@@ -71,8 +68,7 @@ public final class ParkIO {
             }
             if (!temp.renameTo(destination)) {
                 if (hasPrevious) {
-                    if (Files.exists(destination.toPath(), LinkOption.NOFOLLOW_LINKS)
-                            || !previous.renameTo(destination)) {
+                    if (destination.exists() || !previous.renameTo(destination)) {
                         throw new IOException("Could not install the new save or restore the previous save."
                                 + " The previous save is still at " + previous + ".");
                     }
@@ -97,28 +93,27 @@ public final class ParkIO {
     }
 
     /**
-     * Restores a backup into a new park. Reports and skips independent bad rows and queue entries
+     * Restores a PARK 3 backup into a new park. Reports and skips independent bad rows and queue entries
      * with invalid or unknown visitor IDs. Keeps the first occurrence of each queued visitor.
      * Malformed or unresolved visitor IDs in history prevent recovery.
-     * Also reads version 2 using default measurements and inferring active IDs from waiting lines.
      *
      * @param file the backup file to read
      * @return a new park, or {@code null} if the file cannot be read or contains invalid required data
      */
     public static Park load(File file) {
         if (!file.exists()) {
-            System.out.println("[REFUSED] Restore failed: backup file is missing: " + file + ".");
+            System.out.println("[ERROR] Restore failed: backup file is missing: " + file + ".");
             return null;
         }
         LoadData data;
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             String header = reader.readLine();
-            if (!HEADER.equals(header) && !LEGACY_HEADER.equals(header)) {
-                System.out.println("[REFUSED] Restore failed at line 1 in " + file
-                        + ": missing or unsupported park file header. Expected PARK 2 or PARK 3.");
+            if (!HEADER.equals(header)) {
+                System.out.println("[ERROR] Restore failed at line 1 in " + file
+                        + ": missing or unsupported park file header. Only PARK 3 is supported.");
                 return null;
             }
-            data = new LoadData(LEGACY_HEADER.equals(header), file.getName());
+            data = new LoadData(file.getName());
             String line;
             int lineNumber = 1;
             while ((line = reader.readLine()) != null) {
@@ -126,7 +121,7 @@ public final class ParkIO {
                 parseLine(line, lineNumber, data);
             }
         } catch (IOException e) {
-            System.out.println("[REFUSED] Restore failed: could not read " + file + ": " + e.getMessage());
+            System.out.println("[ERROR] Restore failed: could not read " + file + ": " + e.getMessage());
             return null;
         }
 
@@ -145,7 +140,7 @@ public final class ParkIO {
         try {
             restored = buildPark(data);
         } catch (IllegalStateException | IllegalArgumentException e) {
-            System.out.println("[REFUSED] Restore failed for " + file + ": " + e.getMessage());
+            System.out.println("[ERROR] Restore failed for " + file + ": " + e.getMessage());
             return null;
         }
         if (data.skippedQueueEntries > 0) {
@@ -300,7 +295,7 @@ public final class ParkIO {
         String[] fields = line.split("\t", -1);
         String kind = fields[0];
         boolean required = kind.equals("ATTRACTION") || kind.equals("QUEUE") || kind.equals("HISTORY")
-                || (!data.legacy && (kind.equals("REGISTERED") || kind.equals("TOILET")));
+                || kind.equals("REGISTERED") || kind.equals("TOILET");
         try {
             for (int i = 1; i < fields.length; i++) {
                 fields[i] = unescape(fields[i]);
@@ -317,10 +312,10 @@ public final class ParkIO {
                     }
                     break;
                 case "VISITOR":
-                    requireFieldCount(fields, data.legacy ? 5 : 7);
+                    requireFieldCount(fields, 7);
                     int visitorId = parseInteger(fields[1], "visitor ID", 1);
-                    int height = data.legacy ? Visitor.DEFAULT_HEIGHT_CM : parseInteger(fields[5], "height", 1);
-                    boolean healthWarning = !data.legacy && parseBoolean(fields[6], "health declaration");
+                    int height = parseInteger(fields[5], "height", 1);
+                    boolean healthWarning = parseBoolean(fields[6], "health declaration");
                     Visitor visitor = new Visitor(visitorId, fields[2], parseInteger(fields[3], "age", 0),
                             fields[4], height, healthWarning);
                     if (data.visitors.containsKey(visitorId)) {
@@ -330,9 +325,6 @@ public final class ParkIO {
                     }
                     break;
                 case "REGISTERED":
-                    if (data.legacy) {
-                        throw new IllegalArgumentException("REGISTERED requires PARK 3");
-                    }
                     requireFieldCount(fields, 2);
                     int registeredId = parseInteger(fields[1], "registered visitor ID", 1);
                     if (data.registrations.putIfAbsent(registeredId, lineNumber) != null) {
@@ -360,7 +352,7 @@ public final class ParkIO {
     }
 
     private static void parseAttraction(String[] fields, int lineNumber, LoadData data) {
-        requireFieldCount(fields, data.legacy ? 9 : 13);
+        requireFieldCount(fields, 13);
         String id = Person.requireText(fields[2], "Attraction ID");
         String name = Person.requireText(fields[3], "Attraction name");
         int capacity = parseInteger(fields[4], "capacity", 1);
@@ -371,10 +363,10 @@ public final class ParkIO {
             case "RIDE":
                 boolean underInspection = parseBoolean(fields[7], "ride inspection status");
                 String lastResult = Person.requireText(fields[8], "Last inspection result");
-                boolean suspended = !data.legacy && parseBoolean(fields[9], "ride suspension status");
-                int minimumAge = data.legacy ? 0 : parseInteger(fields[10], "minimum age", 0);
-                int maximumAge = data.legacy ? Person.MAX_AGE : parseInteger(fields[11], "maximum age", 0);
-                int minimumHeight = data.legacy ? 1 : parseInteger(fields[12], "minimum height", 1);
+                boolean suspended = parseBoolean(fields[9], "ride suspension status");
+                int minimumAge = parseInteger(fields[10], "minimum age", 0);
+                int maximumAge = parseInteger(fields[11], "maximum age", 0);
+                int minimumHeight = parseInteger(fields[12], "minimum height", 1);
                 Ride ride = new Ride(id, name, capacity, minimumAge, maximumAge, minimumHeight);
                 ride.restoreInspection(underInspection, suspended, lastResult);
                 attraction = ride;
@@ -397,9 +389,6 @@ public final class ParkIO {
     }
 
     private static void parseToilet(String[] fields, int lineNumber, LoadData data) {
-        if (data.legacy) {
-            throw new IllegalArgumentException("TOILET requires PARK 3");
-        }
         requireFieldCount(fields, 6);
         Toilet toilet = new Toilet(fields[1], fields[2]);
         toilet.restoreInspection(parseBoolean(fields[3], "toilet inspection status"),
@@ -548,8 +537,6 @@ public final class ParkIO {
                     if (!queued.add(visitorId)) {
                         data.skipQueueEntry(list.line, "QUEUE for " + id + " repeats visitor ID " + visitorId);
                         ids.remove();
-                    } else if (data.legacy) {
-                        data.registrations.putIfAbsent(visitorId, list.line);
                     } else if (!data.registrations.containsKey(visitorId)) {
                         data.report(list.line, "QUEUE for " + id + " references inactive visitor ID " + visitorId, true);
                     }
@@ -596,7 +583,6 @@ public final class ParkIO {
      * Holds definitions, relationships and diagnostics while a backup is checked.
      */
     private static final class LoadData {
-        private final boolean legacy;
         private final String fileName;
         private final Map<Integer, Staff> staff = new HashMap<>();
         private final Map<Integer, Visitor> visitors = new HashMap<>();
@@ -611,8 +597,7 @@ public final class ParkIO {
         private int skippedQueueEntries;
 
         // Starts a load with no parsed records or diagnostics.
-        private LoadData(boolean legacy, String fileName) {
-            this.legacy = legacy;
+        private LoadData(String fileName) {
             this.fileName = fileName;
         }
 
@@ -624,8 +609,8 @@ public final class ParkIO {
 
         // Records a problem and tracks whether it prevents a consistent restore.
         private void report(int line, String reason, boolean fatal) {
-            String diagnostic = "[REFUSED] " + (fatal ? "Restore error" : "Warning")
-                    + " at line " + line + " in " + fileName + ": " + reason;
+            String diagnostic = (fatal ? "[ERROR] Restore error at line " : "[WARN] At line ")
+                    + line + " in " + fileName + ": " + reason;
             List<String> lineDiagnostics = diagnostics.get(line);
             if (lineDiagnostics == null) {
                 lineDiagnostics = new ArrayList<>();
