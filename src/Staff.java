@@ -41,6 +41,12 @@ public final class Staff extends Person {
         System.out.println("[UPDATE] Staff " + getId() + " role: " + previous + " -> " + this.role + ".");
     }
 
+    // Compares the profile details for staff records with the same ID.
+    boolean sameProfile(Staff other) {
+        return getName().equals(other.getName()) && getAge() == other.getAge()
+                && getRole().equals(other.getRole());
+    }
+
     /**
      * Inspects a facility and records the supplied outcome. A failed facility stays closed.
      *

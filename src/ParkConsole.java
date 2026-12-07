@@ -1,5 +1,3 @@
-// ParkConsole.java
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -7,16 +5,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
  * Handles console input and keeps the interactive park across menu changes.
  */
 final class ParkConsole {
-    private static final int START_INSPECTION = 9;
-    private static final int FINISH_INSPECTION = 10;
-    private static final int INSPECT_NOW = 11;
-    private static final int VIEW_INSPECTION_STATUS = 12;
+    private static final int START_INSPECTION = 7;
+    private static final int FINISH_INSPECTION = 8;
+    private static final int INSPECT_NOW = 9;
+    private static final int VIEW_INSPECTION_STATUS = 10;
 
     private final Scanner input;
     private Park currentPark;
@@ -26,10 +25,14 @@ final class ParkConsole {
     }
 
     void open() {
-        startSamplePark();
-        runMenu("Interactive Park Management", "Exit Interactive Console", choice -> openCategory(choice),
-                new String[]{"Visitor Management", "Queue Management", "Attraction and Staff Operations",
-                    "History and Park Reports", "Park Session and Data"});
+        if (currentPark == null) {
+            startSamplePark();
+        }
+        runMenu("Interactive Park Management", "Return to System Menu", choice -> openCategory(choice),
+                new String[]{"Part 1 - People and visitor profiles", "Part 2 - Facilities and inspection",
+                    "Part 3 - Waiting lines and transfer", "Part 4 - Visit history and sorting",
+                    "Part 5 - Eligibility and operating cycles", "Part 6 - Registration and park attendance",
+                    "Part 7 - Backup and restore", "Part 8 - Concurrent operation"});
     }
 
     int choose(String title, String back, String[] options) {
@@ -56,33 +59,46 @@ final class ParkConsole {
         String back = "Return to Interactive Park Management";
         switch (category) {
             case 1:
-                runMenu("Visitor Management", back, choice -> visitorAction(choice),
-                        new String[]{"Register visitor", "Find active visitor", "View profiles and registration status",
-                            "Change visitor name", "Change visitor ticket", "Deregister visitor", "Re-register visitor",
-                            "Try changing visitor age", "Try changing visitor height"});
+                runMenu("Part 1 - People and Visitor Profiles", back, choice -> visitorAction(choice),
+                        new String[]{"Register visitor", "Find active visitor", "View visitor profiles by ID",
+                            "View visitor profiles by age", "Change visitor name", "Change visitor ticket",
+                            "Try changing visitor age", "Try changing visitor height", "Register staff",
+                            "Find staff by ID", "List staff"});
                 break;
             case 2:
-                runMenu("Queue Management", back, choice -> queueAction(choice),
+                runMenu("Part 2 - Facilities and Inspection", back, choice -> facilityAction(choice),
+                        new String[]{"List facilities", "Register a facility", "Find a facility",
+                            "Modify a facility", "Assign an operator", "Remove an operator", "Start an inspection",
+                            "Finish an inspection", "Inspect or reinspect now", "View inspection status"});
+                break;
+            case 3:
+                runMenu("Part 3 - Waiting Lines and Transfer", back, choice -> queueAction(choice),
                         new String[]{"Join queue", "View queue", "Cancel a queue entry", "Transfer to another queue",
                             "Take the next waiting visitor"});
                 break;
-            case 3:
-                runMenu("Attraction and Staff Operations", back, choice -> facilityAction(choice),
-                        new String[]{"List facilities and staff", "Register a facility", "Find a facility",
-                            "Modify a facility", "Assign an operator", "Remove an operator", "Set ride eligibility",
-                            "Operate one cycle", "Start an inspection", "Finish an inspection",
-                            "Inspect or reinspect now", "View inspection status", "Register staff"});
-                break;
             case 4:
-                runMenu("History and Park Reports", back, choice -> reportAction(choice),
+                runMenu("Part 4 - Visit History and Sorting", back, choice -> reportAction(choice),
                         new String[]{"View admission history and visit count", "Check whether a visitor was served",
-                            "Print history by age", "Print history by name then ID", "View park totals",
-                            "View visits by visitor ID, including deregistered visitors"});
+                            "Print history by age", "Print history by name then ID"});
                 break;
             case 5:
-                runMenu("Park Session and Data", back, choice -> sessionAction(choice),
+                runMenu("Part 5 - Eligibility and Operating Cycles", back, choice -> operationAction(choice),
+                        new String[]{"Set ride eligibility", "Operate one cycle"});
+                break;
+            case 6:
+                runMenu("Part 6 - Registration and Park Attendance", back, choice -> parkAction(choice),
+                        new String[]{"Register a facility", "Find a facility", "View park totals",
+                            "View visits by visitor ID, including deregistered visitors", "Deregister visitor",
+                            "Re-register visitor"});
+                break;
+            case 7:
+                runMenu("Part 7 - Backup and Restore", back, choice -> sessionAction(choice),
                         new String[]{"Save the current park", "Restore a park backup", "View the current park summary",
-                            "Start a new sample park"});
+                            "Start a new sample park", "View attraction details, including restored data"});
+                break;
+            case 8:
+                runMenu("Part 8 - Concurrent Operation", back, choice -> runConcurrentRound(),
+                        new String[]{"Run one concurrent round"});
                 break;
             default:
                 throw new IllegalStateException("Unexpected category.");
@@ -104,39 +120,58 @@ final class ParkConsole {
                 }
                 break;
             case 3:
-                printVisitorProfiles();
+                printVisitorProfiles(false);
                 break;
             case 4:
-                currentPark.updateVisitorName(visitorId(), readText("New name"));
+                printVisitorProfiles(true);
                 break;
             case 5:
-                currentPark.updateVisitorTicket(visitorId(), readText("New ticket type"));
+                currentPark.updateVisitorName(visitorId(), readText("New name"));
                 break;
             case 6:
-                currentPark.unregisterVisitor(visitorId());
+                currentPark.updateVisitorTicket(visitorId(), readText("New ticket type"));
                 break;
             case 7:
-                currentPark.reregisterVisitor(visitorId());
-                break;
-            case 8:
                 changeMeasurement(true);
                 break;
-            case 9:
+            case 8:
                 changeMeasurement(false);
+                break;
+            case 9:
+                currentPark.registerStaff(new Staff(staffId(), readText("Name"),
+                        readInt("Age", 0, Person.MAX_AGE), readText("Role")));
+                break;
+            case 10:
+                Staff staff = selectStaff();
+                if (staff != null) {
+                    System.out.println("[CHECK] " + staff);
+                }
+                break;
+            case 11:
+                printStaff();
                 break;
             default:
                 throw new IllegalStateException("Unexpected visitor operation.");
         }
     }
 
-    private void printVisitorProfiles() {
+    private void printVisitorProfiles(boolean byAge) {
         Map<Integer, Visitor> profiles = currentPark.getVisitorProfiles();
         Set<Integer> activeIds = currentPark.getRegisteredVisitorIds();
         List<Integer> ids = new ArrayList<>(profiles.keySet());
         Collections.sort(ids);
-        System.out.println("[CHECK] Visitor profiles: " + profiles.size() + ", active: " + activeIds.size() + ".");
+        List<Visitor> visitors = new ArrayList<>();
         for (int id : ids) {
-            printVisitor(profiles.get(id), activeIds.contains(id));
+            visitors.add(profiles.get(id));
+        }
+        if (byAge) {
+            Collections.sort(visitors);
+        }
+        String order = byAge ? " by age" : " by ID";
+        System.out.println("[CHECK] Visitor profiles" + order + ": " + visitors.size()
+                + ", active: " + activeIds.size() + ".");
+        for (Visitor visitor : visitors) {
+            printVisitor(visitor, activeIds.contains(visitor.getId()));
         }
     }
 
@@ -167,9 +202,13 @@ final class ParkConsole {
 
     private void queueAction(int choice) {
         switch (choice) {
-            case 1:
-                currentPark.enqueueVisitor(readText("Attraction ID"), visitorId());
+            case 1: {
+                String attractionId = readText("Attraction ID");
+                if (currentPark.enqueueVisitor(attractionId, visitorId())) {
+                    currentPark.findAttraction(attractionId).printQueue();
+                }
                 break;
+            }
             case 2:
                 withAttraction(attraction -> attraction.printQueue());
                 break;
@@ -205,7 +244,7 @@ final class ParkConsole {
     private void facilityAction(int choice) {
         switch (choice) {
             case 1:
-                printFacilitiesAndStaff();
+                printFacilities();
                 break;
             case 2:
                 registerFacility();
@@ -227,26 +266,11 @@ final class ParkConsole {
             case 6:
                 withAttraction(attraction -> attraction.removeOperator());
                 break;
-            case 7:
-                withAttraction(attraction -> setEligibility(attraction));
-                break;
-            case 8:
-                withAttraction(attraction -> {
-                    attraction.printState("Before cycle");
-                    if (attraction.runCycle() >= 0) {
-                        attraction.printState("After cycle");
-                    }
-                });
-                break;
             case START_INSPECTION:
             case FINISH_INSPECTION:
             case INSPECT_NOW:
             case VIEW_INSPECTION_STATUS:
                 inspect(choice);
-                break;
-            case 13:
-                currentPark.registerStaff(new Staff(staffId(), readText("Name"),
-                        readInt("Age", 0, Person.MAX_AGE), readText("Role")));
                 break;
             default:
                 throw new IllegalStateException("Unexpected facility operation.");
@@ -327,7 +351,7 @@ final class ParkConsole {
         }
     }
 
-    private void printFacilitiesAndStaff() {
+    private void printFacilities() {
         for (Attraction attraction : currentPark.getAttractions()) {
             printAttraction(attraction);
         }
@@ -337,7 +361,9 @@ final class ParkConsole {
         for (String id : toiletIds) {
             printToilet(toilets.get(id));
         }
+    }
 
+    private void printStaff() {
         Map<Integer, Staff> staff = currentPark.getStaffProfiles();
         List<Integer> staffIds = new ArrayList<>(staff.keySet());
         Collections.sort(staffIds);
@@ -395,14 +421,50 @@ final class ParkConsole {
             case 4:
                 withAttraction(attraction -> attraction.printHistoryByNameThenId());
                 break;
-            case 5:
-                printParkTotals();
-                break;
-            case 6:
-                printVisitorVisits();
-                break;
             default:
                 throw new IllegalStateException("Unexpected report operation.");
+        }
+    }
+
+    private void operationAction(int choice) {
+        switch (choice) {
+            case 1:
+                withAttraction(attraction -> setEligibility(attraction));
+                break;
+            case 2:
+                withAttraction(attraction -> {
+                    attraction.printState("Before cycle");
+                    int served = attraction.runCycle();
+                    attraction.printState(served < 0 ? "After refused cycle" : "After cycle");
+                });
+                break;
+            default:
+                throw new IllegalStateException("Unexpected operation choice.");
+        }
+    }
+
+    private void parkAction(int choice) {
+        switch (choice) {
+            case 1:
+                registerFacility();
+                break;
+            case 2:
+                findOrModifyFacility(false);
+                break;
+            case 3:
+                printParkTotals();
+                break;
+            case 4:
+                printVisitorVisits();
+                break;
+            case 5:
+                currentPark.unregisterVisitor(visitorId());
+                break;
+            case 6:
+                currentPark.reregisterVisitor(visitorId());
+                break;
+            default:
+                throw new IllegalStateException("Unexpected park operation.");
         }
     }
 
@@ -435,7 +497,8 @@ final class ParkConsole {
                 ParkIO.save(currentPark, new File(readText("Backup file path")));
                 break;
             case 2:
-                Park restored = ParkIO.load(new File(readText("Backup file path")));
+                Park restored = ParkIO.load(new File(readText("Backup file path")),
+                        () -> confirm("Replace the current park with an empty park from this legacy backup"));
                 if (restored != null) {
                     currentPark = restored;
                 }
@@ -454,9 +517,25 @@ final class ParkConsole {
                     System.out.println("[CHECK] Existing park retained.");
                 }
                 break;
+            case 5:
+                withAttraction(attraction -> {
+                    printAttraction(attraction);
+                    attraction.printState("Current attraction state");
+                });
+                break;
             default:
                 throw new IllegalStateException("Unexpected session operation.");
         }
+    }
+
+    private void runConcurrentRound() {
+        int served = ParkOperations.runConcurrentCycles(currentPark, 2, 5, TimeUnit.SECONDS);
+        if (served < 0) {
+            System.out.println("[CHECK] This concurrent round did not complete.");
+            return;
+        }
+        System.out.println("[CHECK] Round admissions: " + served + ".");
+        System.out.println("[CHECK] Park total admissions: " + currentPark.getTotalAdmissions() + ".");
     }
 
     private void startSamplePark() {

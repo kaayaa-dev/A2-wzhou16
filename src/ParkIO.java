@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -15,12 +16,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Saves and restores the park using a versioned text file.
  */
 public final class ParkIO {
-    private static final String HEADER = "PARK\t3";
+    private static final String HEADER = "PARK\t4";
+    private static final String LEGACY_HEADER = "PARK\t3";
+    private static final String END_MARKER = "END";
 
     // Prevents construction of this class of file operations.
     private ParkIO() {
@@ -93,24 +97,32 @@ public final class ParkIO {
     }
 
     /**
-     * Restores a PARK 3 backup into a new park. Reports and skips independent bad rows and queue entries
-     * with invalid or unknown visitor IDs. Keeps the first occurrence of each queued visitor.
-     * Malformed or unresolved visitor IDs in history prevent recovery.
+     * Restores a PARK 4 backup or a legacy PARK 3 backup with records. Skips damaged records and
+     * invalid visitor references in a complete backup. Keeps queue and history order and the first
+     * occurrence of each queued visitor.
      *
      * @param file the backup file to read
-     * @return a new park, or {@code null} if the file cannot be read or contains invalid required data
+     * @return a new park, or {@code null} if the backup cannot be recovered or is a legacy
+     *         header-only file that needs confirmation
      */
     public static Park load(File file) {
+        return load(file, () -> false);
+    }
+
+    // A header-only PARK 3 file may be an empty backup or a truncated one.
+    static Park load(File file, BooleanSupplier confirmLegacyEmpty) {
         if (!file.exists()) {
             System.out.println("[ERROR] Restore failed: backup file is missing: " + file + ".");
             return null;
         }
         LoadData data;
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+        boolean legacyEmpty;
+        try (BufferedReader reader = new BufferedReader(new FileReader(file, StandardCharsets.UTF_8))) {
             String header = reader.readLine();
-            if (!HEADER.equals(header)) {
+            boolean legacy = LEGACY_HEADER.equals(header);
+            if (!legacy && !HEADER.equals(header)) {
                 System.out.println("[ERROR] Restore failed at line 1 in " + file
-                        + ": missing or unsupported park file header. Only PARK 3 is supported.");
+                        + ": missing or unsupported park file header. Use PARK 4 or PARK 3.");
                 return null;
             }
             data = new LoadData(file.getName());
@@ -118,11 +130,34 @@ public final class ParkIO {
             int lineNumber = 1;
             while ((line = reader.readLine()) != null) {
                 lineNumber++;
+                if (!legacy && END_MARKER.equals(line)) {
+                    break;
+                }
                 parseLine(line, lineNumber, data);
             }
+            if (!legacy && line == null) {
+                System.out.println("[ERROR] Restore failed for " + file
+                        + ": missing END marker. The backup may be truncated.");
+                return null;
+            }
+            if (!legacy && reader.readLine() != null) {
+                System.out.println("[ERROR] Restore failed at line " + (lineNumber + 1) + " in " + file
+                        + ": unexpected data after the END marker.");
+                return null;
+            }
+            legacyEmpty = legacy && lineNumber == 1;
         } catch (IOException e) {
             System.out.println("[ERROR] Restore failed: could not read " + file + ": " + e.getMessage());
             return null;
+        }
+
+        if (legacyEmpty) {
+            System.out.println("[WARN] Legacy PARK 3 backup " + file
+                    + " contains only a header. It may be empty or truncated.");
+            if (!confirmLegacyEmpty.getAsBoolean()) {
+                System.out.println("[REFUSED] Restore cancelled because the empty legacy backup was not confirmed.");
+                return null;
+            }
         }
 
         // Check the saved IDs after reading all the rows.
@@ -132,7 +167,9 @@ public final class ParkIO {
                 System.out.println(diagnostic);
             }
         }
-        if (data.hasErrors) {
+        if (data.warningCount > 0 && data.staff.isEmpty() && data.visitors.isEmpty()
+                && data.attractions.isEmpty() && data.toilets.isEmpty()) {
+            System.out.println("[ERROR] Restore failed for " + file + ": no valid park data could be recovered.");
             return null;
         }
 
@@ -143,15 +180,11 @@ public final class ParkIO {
             System.out.println("[ERROR] Restore failed for " + file + ": " + e.getMessage());
             return null;
         }
-        if (data.skippedQueueEntries > 0) {
-            String entryLabel = data.skippedQueueEntries == 1 ? "queue entry" : "queue entries";
-            System.out.println("[CHECK] Partially restored park from " + file + " with " + data.skippedQueueEntries
-                    + " " + entryLabel + " skipped. See warnings above.");
-        } else if (data.warningCount == 0) {
+        if (data.warningCount == 0) {
             System.out.println("[CHECK] Restored park from " + file + ".");
         } else {
-            System.out.println("[CHECK] Restored park from " + file + " with " + data.warningCount
-                    + " warning(s) for skipped records.");
+            System.out.println("[CHECK] Partially restored park from " + file + " with " + data.warningCount
+                    + " warning(s). See warnings above.");
         }
         return restored;
     }
@@ -166,19 +199,10 @@ public final class ParkIO {
             if (!(attraction instanceof Ride) && !(attraction instanceof Show)) {
                 throw new IllegalArgumentException("Unsupported attraction type for ID " + attraction.getId() + ".");
             }
-            Staff operator = attraction.getOperator();
-            if (operator != null) {
-                operators.put(attraction.getId(), operator);
-                Staff previous = staff.get(operator.getId());
-                if (previous == null) {
-                    staff.put(operator.getId(), operator);
-                } else if (!sameProfile(previous, operator, previous.getRole(), operator.getRole())) {
-                    throw new IllegalArgumentException("Conflicting staff details for ID " + operator.getId() + ".");
-                }
-            }
+            operators.put(attraction.getId(), attraction.getOperator());
         }
 
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8))) {
             writer.write(HEADER);
             writer.newLine();
             for (int id : sortedNumericKeys(staff)) {
@@ -211,6 +235,8 @@ public final class ParkIO {
                             toilet.getLastInspectionResult()});
                 }
             }
+            writer.write(END_MARKER);
+            writer.newLine();
         }
     }
 
@@ -247,12 +273,6 @@ public final class ParkIO {
         List<Integer> keys = new ArrayList<>(map.keySet());
         Collections.sort(keys);
         return keys;
-    }
-
-    // Checks whether two definitions of one ID can be represented by one record.
-    private static boolean sameProfile(Person first, Person second, String firstDetail, String secondDetail) {
-        return first.getAge() == second.getAge() && first.getName().equals(second.getName())
-                && firstDetail.equals(secondDetail);
     }
 
     // Write the visitor IDs in queue or history order.
@@ -294,10 +314,11 @@ public final class ParkIO {
         // Keep trailing empty fields so unassigned operators and empty queues survive the round trip.
         String[] fields = line.split("\t", -1);
         String kind = fields[0];
-        boolean required = kind.equals("ATTRACTION") || kind.equals("QUEUE") || kind.equals("HISTORY")
-                || kind.equals("REGISTERED") || kind.equals("TOILET");
+        // Decode the facility ID in a visitor list and validate its numeric tokens separately.
+        boolean visitorList = kind.equals("QUEUE") || kind.equals("HISTORY");
+        int fieldsToDecode = visitorList ? Math.min(fields.length, 2) : fields.length;
         try {
-            for (int i = 1; i < fields.length; i++) {
+            for (int i = 1; i < fieldsToDecode; i++) {
                 fields[i] = unescape(fields[i]);
             }
             switch (kind) {
@@ -306,7 +327,7 @@ public final class ParkIO {
                     int employeeId = parseInteger(fields[1], "staff ID", 1);
                     Staff employee = new Staff(employeeId, fields[2], parseInteger(fields[3], "age", 0), fields[4]);
                     if (data.staff.containsKey(employeeId)) {
-                        data.report(lineNumber, "duplicate staff ID " + employeeId, true);
+                        data.warn(lineNumber, "duplicate staff ID " + employeeId + " (record skipped)");
                     } else {
                         data.staff.put(employeeId, employee);
                     }
@@ -319,7 +340,7 @@ public final class ParkIO {
                     Visitor visitor = new Visitor(visitorId, fields[2], parseInteger(fields[3], "age", 0),
                             fields[4], height, healthWarning);
                     if (data.visitors.containsKey(visitorId)) {
-                        data.report(lineNumber, "duplicate visitor ID " + visitorId, true);
+                        data.warn(lineNumber, "duplicate visitor ID " + visitorId + " (record skipped)");
                     } else {
                         data.visitors.put(visitorId, visitor);
                     }
@@ -328,7 +349,7 @@ public final class ParkIO {
                     requireFieldCount(fields, 2);
                     int registeredId = parseInteger(fields[1], "registered visitor ID", 1);
                     if (data.registrations.putIfAbsent(registeredId, lineNumber) != null) {
-                        data.report(lineNumber, "duplicate registration for visitor ID " + registeredId, true);
+                        data.warn(lineNumber, "duplicate registration for visitor ID " + registeredId + " (record skipped)");
                     }
                     break;
                 case "ATTRACTION":
@@ -347,7 +368,9 @@ public final class ParkIO {
                     throw new IllegalArgumentException("unrecognised record type '" + kind + "'");
             }
         } catch (IllegalArgumentException e) {
-            data.report(lineNumber, e.getMessage(), required);
+            int idField = kind.equals("ATTRACTION") ? 2 : 1;
+            String record = fields.length > idField ? kind + " for " + fields[idField] : kind;
+            data.warn(lineNumber, record + ": " + e.getMessage() + " (record skipped)");
         }
     }
 
@@ -384,7 +407,7 @@ public final class ParkIO {
         }
         AttractionEntry entry = new AttractionEntry(lineNumber, attraction, cycles, operatorId);
         if (data.toilets.containsKey(id) || data.attractions.putIfAbsent(id, entry) != null) {
-            data.report(lineNumber, "duplicate facility ID " + id, true);
+            data.warn(lineNumber, "duplicate facility ID " + id + " (record skipped)");
         }
     }
 
@@ -395,7 +418,7 @@ public final class ParkIO {
                 parseBoolean(fields[4], "toilet suspension status"), fields[5]);
         String id = toilet.getId();
         if (data.attractions.containsKey(id) || data.toilets.putIfAbsent(id, toilet) != null) {
-            data.report(lineNumber, "duplicate facility ID " + id, true);
+            data.warn(lineNumber, "duplicate facility ID " + id + " (record skipped)");
         }
     }
 
@@ -463,49 +486,52 @@ public final class ParkIO {
         return parsed;
     }
 
-    // Parses the ordered visitor references, skipping invalid IDs only in queues.
+    // Parses the ordered visitor references, skipping each invalid ID individually.
     private static void parseVisitorList(String[] fields, int lineNumber, Map<String, VisitorIds> lists, LoadData data) {
         requireFieldCount(fields, 3);
         String attractionId = Person.requireText(fields[1], "Attraction ID");
-        boolean isQueue = fields[0].equals("QUEUE");
+        String kind = fields[0];
+        if (lists.containsKey(attractionId)) {
+            data.warn(lineNumber, "duplicate " + kind + " record for " + attractionId + " (record skipped)");
+            return;
+        }
         List<Integer> ids = new ArrayList<>();
         if (!fields[2].isEmpty()) {
             for (String id : fields[2].split(",", -1)) {
                 try {
                     ids.add(parseInteger(id, "visitor ID", 1));
                 } catch (IllegalArgumentException e) {
-                    if (!isQueue) {
-                        throw e;
-                    }
-                    data.skipQueueEntry(lineNumber, "QUEUE for " + attractionId + " has invalid visitor ID '" + id + "'");
+                    data.warn(lineNumber, kind + " for " + attractionId + " has invalid visitor ID '" + id
+                            + "' (entry skipped)");
                 }
             }
         }
-        if (lists.containsKey(attractionId)) {
-            data.report(lineNumber, "duplicate " + fields[0] + " record for " + attractionId, true);
-        } else {
-            lists.put(attractionId, new VisitorIds(lineNumber, ids));
-        }
+        lists.put(attractionId, new VisitorIds(lineNumber, ids));
     }
 
     // Checks operator and visitor references once all definitions are available.
     private static void validateReferences(LoadData data) {
-        for (Map.Entry<Integer, Integer> entry : data.registrations.entrySet()) {
+        Iterator<Map.Entry<Integer, Integer>> registrations = data.registrations.entrySet().iterator();
+        while (registrations.hasNext()) {
+            Map.Entry<Integer, Integer> entry = registrations.next();
             if (!data.visitors.containsKey(entry.getKey())) {
-                data.report(entry.getValue(), "registration references unknown visitor ID " + entry.getKey(), true);
+                data.warn(entry.getValue(), "registration references unknown visitor ID " + entry.getKey()
+                        + " (record skipped)");
+                registrations.remove();
             }
         }
         for (Map.Entry<String, AttractionEntry> item : data.attractions.entrySet()) {
             String id = item.getKey();
             AttractionEntry attraction = item.getValue();
             if (attraction.operatorId != null && !data.staff.containsKey(attraction.operatorId)) {
-                data.report(attraction.line, "unknown operator ID " + attraction.operatorId + " for " + id, true);
+                data.warn(attraction.line, "unknown operator ID " + attraction.operatorId + " for " + id
+                        + " (operator assignment skipped)");
             }
             if (!data.queues.containsKey(id)) {
-                data.report(attraction.line, "missing QUEUE record for " + id, true);
+                data.warn(attraction.line, "missing QUEUE record for " + id + " (restored with an empty queue)");
             }
             if (!data.histories.containsKey(id)) {
-                data.report(attraction.line, "missing HISTORY record for " + id, true);
+                data.warn(attraction.line, "missing HISTORY record for " + id + " (restored with an empty history)");
             }
         }
         validateVisitorLists(data, data.queues, "QUEUE");
@@ -519,28 +545,25 @@ public final class ParkIO {
             String id = item.getKey();
             VisitorIds list = item.getValue();
             if (!data.attractions.containsKey(id)) {
-                data.report(list.line, kind + " references unknown attraction ID " + id, true);
+                data.warn(list.line, kind + " references unknown attraction ID " + id + " (record skipped)");
+                continue;
             }
             Set<Integer> queued = new HashSet<>();
             Iterator<Integer> ids = list.ids.iterator();
             while (ids.hasNext()) {
                 int visitorId = ids.next();
+                String problem;
                 if (!data.visitors.containsKey(visitorId)) {
-                    String problem = kind + " for " + id + " references unknown visitor ID " + visitorId;
-                    if (isQueue) {
-                        data.skipQueueEntry(list.line, problem);
-                        ids.remove();
-                    } else {
-                        data.report(list.line, problem, true);
-                    }
-                } else if (isQueue) {
-                    if (!queued.add(visitorId)) {
-                        data.skipQueueEntry(list.line, "QUEUE for " + id + " repeats visitor ID " + visitorId);
-                        ids.remove();
-                    } else if (!data.registrations.containsKey(visitorId)) {
-                        data.report(list.line, "QUEUE for " + id + " references inactive visitor ID " + visitorId, true);
-                    }
+                    problem = "references unknown visitor ID ";
+                } else if (isQueue && !data.registrations.containsKey(visitorId)) {
+                    problem = "references inactive visitor ID ";
+                } else if (isQueue && !queued.add(visitorId)) {
+                    problem = "repeats visitor ID ";
+                } else {
+                    continue;
                 }
+                data.warn(list.line, kind + " for " + id + " " + problem + visitorId + " (entry skipped)");
+                ids.remove();
             }
         }
     }
@@ -572,6 +595,9 @@ public final class ParkIO {
 
     // Resolves the validated IDs in their original order.
     private static List<Visitor> resolveVisitors(LoadData data, VisitorIds list) {
+        if (list == null) {
+            return Collections.emptyList();
+        }
         List<Visitor> visitors = new ArrayList<>();
         for (int id : list.ids) {
             visitors.add(data.visitors.get(id));
@@ -592,36 +618,18 @@ public final class ParkIO {
         private final Map<String, VisitorIds> queues = new HashMap<>();
         private final Map<String, VisitorIds> histories = new HashMap<>();
         private final Map<Integer, List<String>> diagnostics = new HashMap<>();
-        private boolean hasErrors;
         private int warningCount;
-        private int skippedQueueEntries;
 
         // Starts a load with no parsed records or diagnostics.
         private LoadData(String fileName) {
             this.fileName = fileName;
         }
 
-        // Counts each skipped queue entry and records its warning.
-        private void skipQueueEntry(int line, String reason) {
-            report(line, reason + " (queue entry skipped)", false);
-            skippedQueueEntries++;
-        }
-
-        // Records a problem and tracks whether it prevents a consistent restore.
-        private void report(int line, String reason, boolean fatal) {
-            String diagnostic = (fatal ? "[ERROR] Restore error at line " : "[WARN] At line ")
-                    + line + " in " + fileName + ": " + reason;
-            List<String> lineDiagnostics = diagnostics.get(line);
-            if (lineDiagnostics == null) {
-                lineDiagnostics = new ArrayList<>();
-                diagnostics.put(line, lineDiagnostics);
-            }
-            lineDiagnostics.add(diagnostic);
-            if (fatal) {
-                hasErrors = true;
-            } else {
-                warningCount++;
-            }
+        // Records a warning so diagnostics can be printed in file order.
+        private void warn(int line, String reason) {
+            String diagnostic = "[WARN] At line " + line + " in " + fileName + ": " + reason;
+            diagnostics.computeIfAbsent(line, key -> new ArrayList<>()).add(diagnostic);
+            warningCount++;
         }
     }
 

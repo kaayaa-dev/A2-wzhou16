@@ -1,4 +1,4 @@
-// AssignmentTwo.java
+// AssignmentTwo
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -20,14 +21,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class AssignmentTwo {
     private static final Runnable[] DEMONSTRATIONS = {
-        () -> test1(), // Part 1: Staff and visitor profiles
-        () -> test2(), // Part 2: Inspection and reinspection
-        () -> test3(), // Part 3: Waiting lines, cancellation and transfer
-        () -> test4(), // Part 4: Visit history and sorting
-        () -> test5(), // Part 5: Eligibility and operating cycles
-        () -> test6(), // Part 6: Registration and park attendance
-        () -> test7(), // Part 7: Backup and restore
-        () -> test8()  // Part 8: Concurrent operation
+        AssignmentTwo::test1, AssignmentTwo::test2, AssignmentTwo::test3, AssignmentTwo::test4,
+        AssignmentTwo::test5, AssignmentTwo::test6, AssignmentTwo::test7, AssignmentTwo::test8
     };
 
     // Prevents construction of the console entry point.
@@ -35,7 +30,7 @@ public final class AssignmentTwo {
     }
 
     /**
-     * Runs all eight demonstrations before opening the interactive console.
+     * Runs all eight demonstrations before opening the system menu.
      * A numeric argument runs only the selected demonstration.
      *
      * @param args optional demonstration number from 1 to 8, or 0 to exit
@@ -45,20 +40,98 @@ public final class AssignmentTwo {
             runDirect(args);
             return;
         }
-        for (int i = 0; i < DEMONSTRATIONS.length; i++) {
-            if (i > 0) {
-                System.out.println();
-            }
-            DEMONSTRATIONS[i].run();
-        }
+        // Part 1: Create and update staff and visitor profiles.
+        test1();
         System.out.println();
-        System.out.println("[CHECK] All eight demonstrations finished. Opening the interactive console.");
+        // Part 2: Inspect facilities and reopen them after a successful reinspection.
+        test2();
+        System.out.println();
+        // Part 3: Join queues, cancel entries and transfer visitors.
+        test3();
+        System.out.println();
+        // Part 4: Record visits and display history in different orders.
+        test4();
+        System.out.println();
+        // Part 5: Check eligibility and operate rides and shows.
+        test5();
+        System.out.println();
+        // Part 6: Register visitors and count park admissions.
+        test6();
+        System.out.println();
+        // Part 7: Save, restore and recover usable backup records.
+        test7();
+        System.out.println();
+        // Part 8: Run attraction cycles concurrently.
+        test8();
+        System.out.println();
+        System.out.println("[CHECK] All eight demonstrations finished. Opening the system menu.");
         try (Scanner input = new Scanner(System.in)) {
-            new ParkConsole(input).open();
+            ParkConsole console = new ParkConsole(input);
+            runSystemMenu(console);
             System.out.println("[CHECK] Exiting the theme park simulation.");
         } catch (NoSuchElementException e) {
             System.out.println("[CHECK] Input closed. Exiting the theme park simulation.");
         }
+    }
+
+    static void runAllDemonstrations() {
+        for (int part = 1; part <= DEMONSTRATIONS.length; part++) {
+            if (part > 1) {
+                System.out.println();
+            }
+            runDemonstration(part);
+        }
+    }
+
+    static void runDemonstration(int part) {
+        if (part < 1 || part > DEMONSTRATIONS.length) {
+            throw new IllegalArgumentException("Demonstration number must be from 1 through "
+                    + DEMONSTRATIONS.length + ".");
+        }
+        DEMONSTRATIONS[part - 1].run();
+    }
+
+    private static void runSystemMenu(ParkConsole console) {
+        String[] options = {"Run all eight demonstrations", "Run one demonstration",
+            "Open interactive park management", "View the guide"};
+        int choice;
+        while ((choice = console.choose("ZzPark Theme Park System", "Exit", options)) != 0) {
+            switch (choice) {
+                case 1:
+                    runAllDemonstrations();
+                    break;
+                case 2:
+                    int part = console.choose("Select a Demonstration", "Return to System Menu",
+                            new String[]{"Staff and visitors", "Facilities and inspection",
+                                "Waiting lines and transfer", "Visit history and sorting",
+                                "Eligibility and operating cycles", "Registration and park attendance",
+                                "Backup and restore", "Concurrent operation"});
+                    if (part != 0) {
+                        runDemonstration(part);
+                    }
+                    break;
+                case 3:
+                    console.open();
+                    break;
+                case 4:
+                    printSystemGuide();
+                    break;
+                default:
+                    throw new IllegalStateException("Unexpected system menu choice.");
+            }
+        }
+    }
+
+    private static void printSystemGuide() {
+        System.out.println("=== System Guide ===");
+        System.out.println("[CHECK] At the system menu, enter 1 to run all demonstrations or 2 to choose one.");
+        System.out.println("[CHECK] Enter 3 to open interactive park management and try the operations by Part.");
+        System.out.println("[CHECK] Register a visitor in Part 1, join a queue in Part 3, then operate in Part 5 or 8.");
+        System.out.println("[CHECK] Part 7 saves and restores the interactive park.");
+        System.out.println("[CHECK] The interactive park is kept when you return to this menu.");
+        System.out.println("[CHECK] Enter 0 to go back one menu level or exit from the system menu.");
+        System.out.println("[CHECK] At a (y/n) prompt, enter y for yes or n for no.");
+        System.out.println("[CHECK] If a prompt rejects your input, read the message and try again at the same prompt.");
     }
 
     private static void runDirect(String[] args) {
@@ -68,11 +141,11 @@ public final class AssignmentTwo {
             if (part == 0) {
                 System.out.println("[CHECK] Exiting the theme park simulation.");
             } else {
-                DEMONSTRATIONS[part - 1].run();
+                runDemonstration(part);
             }
         } else {
             System.out.println("[REFUSED] Use java -cp out AssignmentTwo [1-8]."
-                    + " Omit the argument to run all eight demonstrations and open the interactive console.");
+                    + " Omit the argument to run all eight demonstrations and open the system menu.");
         }
     }
 
@@ -134,12 +207,14 @@ public final class AssignmentTwo {
         ride.removeOperator();
         check(ride.getOperator() == null, "The ride operator should have been removed.");
         ride.assignOperator(operator);
-        ride.enqueueVisitor(new Visitor(21, "Lee", 20, "Day Pass", 165, false));
+        check(ride.enqueueVisitor(new Visitor(21, "Lee", 20, "Day Pass", 165, false)),
+                "A visitor should be waiting before the ride goes under inspection.");
 
         check(ride.beginInspection(), "The ride should close when inspection begins.");
         boolean underInspection = ride.isUnderInspection();
         System.out.println("[CHECK] " + ride.getId() + " isUnderInspection(): " + underInspection + ".");
         check(underInspection, "The ride should report that inspection is in progress.");
+        System.out.println("[TEST] Try to run " + ride.getId() + " while inspection is in progress.");
         verifyRideRefused(ride);
         ride.finishInspection(inspector, false);
         verifyFailedInspection(ride);
@@ -362,13 +437,14 @@ public final class AssignmentTwo {
         System.out.println("[RESULT] Part 6 PASS");
     }
 
-    // Checks a normal backup, a missing file, a damaged queue and damaged history.
+    // Checks a normal backup, a missing file and recovery from damaged records.
     private static void test7() {
         printPartHeading(7, "Backup and restore");
         try {
             testBackupFiles();
         } catch (IOException e) {
-            throw new IllegalStateException("test7 could not prepare its sample files: " + e.getMessage(), e);
+            System.out.println("[RESULT] Part 7 FAIL: Could not prepare the backup samples. " + e.getMessage());
+            return;
         }
         System.out.println("[RESULT] Part 7 PASS");
     }
@@ -404,8 +480,16 @@ public final class AssignmentTwo {
         File missing = new File(directory, "missing.txt");
         File brokenQueue = new File(directory, "bad-queue.txt");
         File brokenHistory = new File(directory, "bad-history.txt");
+        File brokenRide = new File(directory, "bad-ride.txt");
+        File brokenOnlyRide = new File(directory, "bad-only-ride.txt");
+        File truncated = new File(directory, "truncated.txt");
+        File badInspection = new File(directory, "bad-inspection.txt");
+        File reinspection = new File(directory, "reinspection.txt");
+        File empty = new File(directory, "empty.txt");
         try {
-            check(ParkIO.save(original, normal), "The normal backup should be saved.");
+            if (!ParkIO.save(original, normal)) {
+                throw new IOException("Could not write " + normal + ".");
+            }
             Park restored = ParkIO.load(normal);
             check(restored != null && restored != original, "The loader should return a fresh park.");
             Ride restoredRide = verifyBackup(original, restored, ride, show);
@@ -443,12 +527,16 @@ public final class AssignmentTwo {
             check(ParkIO.load(missing) == null, "The missing file should fail gracefully.");
 
             List<String> normalRows = new ArrayList<>();
-            try (BufferedReader reader = new BufferedReader(new FileReader(normal))) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(normal, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     normalRows.add(line);
                 }
             }
+            writeTestRows(truncated, List.of(normalRows.get(0)));
+            System.out.println("[TEST] Load a backup truncated after its header.");
+            check(ParkIO.load(truncated) == null, "A new-format backup without its end marker must fail.");
+
             List<String> badQueueRows = new ArrayList<>(normalRows);
             replaceTestRow(badQueueRows, "QUEUE\tR07\t", "QUEUE\tR07\t999,74,abc,73");
             writeTestRows(brokenQueue, badQueueRows);
@@ -463,9 +551,81 @@ public final class AssignmentTwo {
             List<String> badHistoryRows = new ArrayList<>(normalRows);
             replaceTestRow(badHistoryRows, "HISTORY\tR07\t", "HISTORY\tR07\t72,999");
             writeTestRows(brokenHistory, badHistoryRows);
-            System.out.println("[TEST] Load a damaged history and expect the invalid reference to prevent restore.");
-            check(ParkIO.load(brokenHistory) == null, "An unknown history ID must reject the backup.");
+            System.out.println("[TEST] Load a damaged history and expect the valid visits to be restored.");
+            Park recoveredHistory = ParkIO.load(brokenHistory);
+            check(recoveredHistory != null, "An unknown history ID should only skip that visit.");
+            Attraction recoveredRide = recoveredHistory.findAttraction("R07");
+            check(recoveredRide != null, "R07 should be restored when one of its history entries is invalid.");
+            verifyVisitors(List.of(b), recoveredRide.getHistorySnapshot());
+            verifyVisitors(ride.getQueueSnapshot(), recoveredRide.getQueueSnapshot());
+            verifyRestoredAttraction(show, recoveredHistory.findAttraction("S07"));
+            check(recoveredHistory.getTotalAdmissions() == 2, "The valid R07 and S07 visits should count once each.");
+            System.out.println("[CHECK] R07 history: 72. S07 history: 73. Park total: 2 admissions.");
+
+            String ridePrefix = "ATTRACTION\tRIDE\tR07\t";
+            String[] rideFields = normalRows.stream().filter(row -> row.startsWith(ridePrefix))
+                    .findFirst().orElseThrow().split("\t", -1);
+            String[] badCapacityFields = rideFields.clone();
+            badCapacityFields[4] = "0";
+            String badRideRow = String.join("\t", badCapacityFields);
+            List<String> badRideRows = new ArrayList<>(normalRows);
+            replaceTestRow(badRideRows, ridePrefix, badRideRow);
+            writeTestRows(brokenRide, badRideRows);
+            System.out.println("[TEST] Load an invalid ride and expect only that facility and its lists to be skipped.");
+            Park recoveredWithoutRide = ParkIO.load(brokenRide);
+            check(recoveredWithoutRide != null && recoveredWithoutRide.findAttraction("R07") == null,
+                    "An invalid capacity should skip only R07.");
+            verifyRestoredAttraction(show, recoveredWithoutRide.findAttraction("S07"));
+            check(recoveredWithoutRide.getTotalAdmissions() == 1, "Only S07's history should count.");
+            System.out.println("[CHECK] R07 skipped. S07 preserved. Park total: 1 admission.");
+
+            writeTestRows(brokenOnlyRide, List.of(normalRows.get(0), badRideRow, normalRows.get(normalRows.size() - 1)));
+            System.out.println("[TEST] Load a backup whose only record is an invalid ride.");
+            check(ParkIO.load(brokenOnlyRide) == null, "A fully damaged backup must fail to restore.");
+
+            String[] badInspectionFields = rideFields.clone();
+            badInspectionFields[9] = "false";
+            List<String> badInspectionRows = new ArrayList<>(normalRows);
+            replaceTestRow(badInspectionRows, ridePrefix, String.join("\t", badInspectionFields));
+            writeTestRows(badInspection, badInspectionRows);
+            System.out.println("[TEST] Load a failed inspection saved without a suspension.");
+            Park recoveredInspection = ParkIO.load(badInspection);
+            check(recoveredInspection != null && recoveredInspection.findAttraction("R07") == null,
+                    "A failed inspection without a suspension should skip R07.");
+            verifyRestoredAttraction(show, recoveredInspection.findAttraction("S07"));
+
+            rideFields[7] = "true";
+            List<String> reinspectionRows = new ArrayList<>(normalRows);
+            replaceTestRow(reinspectionRows, ridePrefix, String.join("\t", rideFields));
+            writeTestRows(reinspection, reinspectionRows);
+            System.out.println("[TEST] Restore a suspended ride with a reinspection in progress.");
+            Park reinspectionPark = ParkIO.load(reinspection);
+            check(reinspectionPark != null && reinspectionPark.findAttraction("R07") instanceof Ride,
+                    "R07 should restore during a reinspection.");
+            Ride reinspectingRide = (Ride) reinspectionPark.findAttraction("R07");
+            check(reinspectingRide.isUnderInspection() && reinspectingRide.isSuspended()
+                    && reinspectingRide.getLastInspectionResult().startsWith("FAIL"),
+                    "The ride should remain suspended during reinspection.");
+            verifyRideRefused(reinspectingRide);
+            reinspectingRide.finishInspection(inspector, true);
+            verifyPassedInspection(reinspectingRide);
+            check(reinspectingRide.runCycle() == 2, "The ride should resume after passing reinspection.");
+
+            System.out.println("[TEST] Save and restore a valid empty park.");
+            if (!ParkIO.save(new Park(), empty)) {
+                throw new IOException("Could not write " + empty + ".");
+            }
+            Park emptyPark = ParkIO.load(empty);
+            check(emptyPark != null && emptyPark.getAttractions().isEmpty() && emptyPark.getToilets().isEmpty()
+                    && emptyPark.getStaffProfiles().isEmpty() && emptyPark.getVisitorProfiles().isEmpty(),
+                    "An empty park saved without errors should restore as empty.");
         } finally {
+            deleteTestFile(empty);
+            deleteTestFile(reinspection);
+            deleteTestFile(badInspection);
+            deleteTestFile(truncated);
+            deleteTestFile(brokenOnlyRide);
+            deleteTestFile(brokenRide);
             deleteTestFile(brokenHistory);
             deleteTestFile(brokenQueue);
             deleteTestFile(normal);
@@ -524,7 +684,7 @@ public final class AssignmentTwo {
 
     // Write the sample rows one line at a time.
     private static void writeTestRows(File file, List<String> rows) throws IOException {
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(file, StandardCharsets.UTF_8))) {
             for (String row : rows) {
                 writer.write(row);
                 writer.newLine();

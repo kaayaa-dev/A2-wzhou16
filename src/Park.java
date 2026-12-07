@@ -32,7 +32,7 @@ public final class Park {
      * Registers an attraction and includes its past visits in the park total.
      *
      * @param attraction the attraction to register, which must not be null
-     * @return {@code true} if registered, or {@code false} if the ID is taken or the attraction already belongs to a park
+     * @return whether the attraction could be registered with compatible staff and visitor profiles
      */
     public synchronized boolean registerAttraction(Attraction attraction) {
         return registerAttraction(attraction, true);
@@ -49,6 +49,13 @@ public final class Park {
             if (attraction.getPark() != null) {
                 System.out.println("[REFUSED] Registration refused: " + id + " already belongs to a park.");
                 return false;
+            }
+            Staff operator = attraction.getOperator();
+            if (operator != null) {
+                operator = resolveOperator(id, operator);
+                if (operator == null) {
+                    return false;
+                }
             }
             List<Visitor> queue = new ArrayList<>();
             for (Visitor visitor : attraction.getQueueSnapshot()) {
@@ -81,7 +88,10 @@ public final class Park {
                 profile.lockMeasurements();
                 visitorProfiles.put(profile.getId(), profile);
             }
-            attraction.attachToPark(this, queue, visits);
+            if (operator != null) {
+                staff.putIfAbsent(operator.getId(), operator);
+            }
+            attraction.attachToPark(this, operator, queue, visits);
             attractions.put(id, attraction);
             totalAdmissions += visits.size();
         }
@@ -137,6 +147,28 @@ public final class Park {
      */
     public synchronized Staff findStaff(int staffId) {
         return staff.get(staffId);
+    }
+
+    // Resolve direct assignments to a registered attraction while holding the park lock.
+    synchronized void assignOperator(Attraction attraction, Staff candidate) {
+        Staff operator = resolveOperator(attraction.getId(), candidate);
+        if (operator != null) {
+            staff.putIfAbsent(operator.getId(), operator);
+            attraction.updateOperator(operator);
+        }
+    }
+
+    private Staff resolveOperator(String attractionId, Staff candidate) {
+        Staff registered = staff.get(candidate.getId());
+        if (registered == null) {
+            return candidate;
+        }
+        if (registered == candidate || registered.sameProfile(candidate)) {
+            return registered;
+        }
+        System.out.println("[REFUSED] " + attractionId + ": conflicting staff details for ID "
+                + candidate.getId() + ".");
+        return null;
     }
 
     /**

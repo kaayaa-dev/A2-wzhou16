@@ -94,13 +94,27 @@ public abstract class Attraction {
     }
 
     /**
-     * Assigns an operator for future cycles.
+     * Assigns an operator for future cycles using the park's roster when registered.
      *
      * @param operator the staff member to assign, which must not be null
      */
-    public final synchronized void assignOperator(Staff operator) {
+    public final void assignOperator(Staff operator) {
+        Objects.requireNonNull(operator, "Operator");
+        Park owner;
+        synchronized (this) {
+            owner = park;
+            if (owner == null) {
+                updateOperator(operator);
+                return;
+            }
+        }
+        owner.assignOperator(this, operator);
+    }
+
+    // Accepts a standalone assignment or an operator resolved by the park.
+    final synchronized void updateOperator(Staff operator) {
         String previous = this.operator == null ? "none" : "staff " + this.operator.getId();
-        this.operator = Objects.requireNonNull(operator, "Operator");
+        this.operator = operator;
         System.out.println("[UPDATE] " + id + " operator: " + previous + " -> staff "
                 + operator.getId() + " (" + operator.getName() + ").");
     }
@@ -304,12 +318,13 @@ public abstract class Attraction {
         return park;
     }
 
-    // Park has checked ownership and resolved every visitor against its archive.
-    final synchronized void attachToPark(Park owner, List<Visitor> queue, List<Visitor> visits) {
+    // Park has checked ownership and resolved the operator and each visitor.
+    final synchronized void attachToPark(Park owner, Staff operator, List<Visitor> queue, List<Visitor> visits) {
         waitingLine.clear();
         waitingLine.addAll(queue);
         history.clear();
         history.addAll(visits);
+        this.operator = operator;
         park = owner;
     }
 

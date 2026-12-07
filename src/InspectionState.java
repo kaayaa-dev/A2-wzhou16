@@ -6,9 +6,10 @@ import java.util.Objects;
  * Stores the inspection lifecycle shared through composition by rides and toilets.
  */
 final class InspectionState {
+    private static final String NO_COMPLETED_INSPECTION = "No completed inspection.";
     private boolean underInspection;
     private boolean suspended;
-    private String lastResult = "No completed inspection.";
+    private String lastResult = NO_COMPLETED_INSPECTION;
 
     // Starts with an open facility and no completed inspection.
     InspectionState() {
@@ -53,10 +54,20 @@ final class InspectionState {
         return lastResult;
     }
 
-    // Restores a ride's inspection state without beginning or completing an inspection.
-    void restore(boolean closed, boolean suspended, String result) {
-        lastResult = Person.requireText(result, "Last inspection result");
-        underInspection = closed;
+    // Validates the saved outcome before restoring a facility's inspection state.
+    void restore(boolean underInspection, boolean suspended, String result) {
+        Person.requireText(result, "Last inspection result");
+        boolean failed = result.equals("FAIL") || result.startsWith("FAIL by ");
+        boolean passed = result.equals("PASS") || result.startsWith("PASS by ");
+        if (!failed && !passed && !NO_COMPLETED_INSPECTION.equals(result)) {
+            throw new IllegalArgumentException("unknown last inspection result '" + result + "'");
+        }
+        if (suspended != failed) {
+            throw new IllegalArgumentException("last inspection result '" + result
+                    + "' requires suspended=" + failed + ", found suspended=" + suspended);
+        }
+        lastResult = result;
+        this.underInspection = underInspection;
         this.suspended = suspended;
     }
 }

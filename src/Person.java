@@ -65,7 +65,7 @@ public abstract class Person {
     }
 
     /**
-     * Changes this person's age.
+     * Changes the person's age.
      *
      * @param age the new age in years, from 0 through 120
      * @throws IllegalStateException if this person's age has been locked
